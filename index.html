@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
-<meta name="app-version" content="20261213223404">
+<meta name="app-version" content="20261213223959">
 <style>
   :root {
     color-scheme: dark;
@@ -382,6 +382,19 @@
   .seg button.on { background: var(--accent); color: #fff; }
   .play-foot { display: flex; gap: 8px; padding: 12px 18px; background: var(--panel-2); }
   .engine-note { font-size: 12px; color: var(--muted); margin: 10px 0 0; }
+  .vs-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+  .vs-side { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 130px; font-size: 12px; color: var(--muted); }
+  .vs-side select {
+    font: 600 14px "Trebuchet MS", Tahoma, sans-serif; color: var(--text); background: #3d3b38;
+    border: 0; border-radius: 6px; padding: 10px; cursor: pointer;
+  }
+  .vs-swap { flex: none; padding: 10px 12px; }
+  .vs-row > .primary { flex: none; padding: 10px 18px; }
+  .match-bar { display: flex; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #3a3835; }
+  .match-bar[hidden] { display: none; }
+  .match-bar > button { flex: none; padding: 8px 12px; font-size: 13px; }
+  .match-bar .speed { flex: 1; }
+  .match-bar .speed button { padding: 8px 6px; font-size: 13px; }
 
   /* ---- bot speech bubble ---- */
   .board-col { position: relative; }
@@ -394,6 +407,8 @@
     pointer-events: none;
   }
   .bubble.show { opacity: 1; transform: none; }
+  .bubble.at-bottom { top: auto; bottom: 44px; transform-origin: 20px 100%; }
+  .bubble.at-bottom::before { top: auto; bottom: -7px; border-bottom: 0; border-top: 7px solid #fff; }
   .bubble::before {
     content: ""; position: absolute; left: 16px; top: -7px;
     border: 7px solid transparent; border-top: 0; border-bottom-color: #fff;
@@ -457,6 +472,12 @@
   <h1>My Chess <span>My Rules</span></h1>
   <div class="status" id="status"></div>
   <div class="opening" id="opening" hidden></div>
+  <div class="match-bar" id="matchBar" hidden>
+    <button id="pauseBtn">❚❚ Pause</button>
+    <div class="seg speed" id="speedSeg">
+      <button data-ms="1600">Slow</button><button data-ms="800">Normal</button><button data-ms="250">Fast</button>
+    </div>
+  </div>
   <div class="feedback" id="feedback"><span class="muted">Loading Stockfish…</span></div>
   <div class="moves-head"><span>Moves</span><button id="copyBtn" title="Copy this game as PGN">⧉ Copy game</button></div>
   <div class="moves" id="moves"><table><tbody id="moveBody"></tbody></table></div>
@@ -491,6 +512,13 @@
       <h3>I play as</h3>
       <div class="seg" id="colorSeg">
         <button data-c="w">White</button><button data-c="r">Random</button><button data-c="b">Black</button>
+      </div>
+      <h3>Bot vs Bot</h3>
+      <div class="vs-row">
+        <label class="vs-side"><span>White</span><select id="vsWhite"></select></label>
+        <button class="vs-swap" id="vsSwap" title="Swap sides">⇄</button>
+        <label class="vs-side"><span>Black</span><select id="vsBlack"></select></label>
+        <button class="primary" id="vsBtn">Watch match</button>
       </div>
       <p class="engine-note" id="engineNote"></p>
     </div>
@@ -966,7 +994,7 @@ function renderPlayers() {
   const fill = (el, c) => {
     const diff = material[c] - material[other(c)];
     const bot = botFor(c);
-    el.className = "player" + (s.turn === c && !game.result ? " active" : "") + (botThinking && botFor(c) ? " thinking" : "");
+    el.className = "player" + (s.turn === c && !game.result ? " active" : "") + (botThinking && botFor(c) && s.turn === c ? " thinking" : "");
     const key = c + "|" + (bot ? bot.id : "") + "|" + theme.pieces;
     if (el.dataset.key !== key) {
       el.dataset.key = key;
@@ -977,7 +1005,7 @@ function renderPlayers() {
     }
     el.querySelector(".pname").innerHTML = bot
       ? `${bot.name} <span class="rating">(${bot.rating})</span>`
-      : mode.bot ? "You" : (c === "w" ? "White" : "Black");
+      : isBotGame() ? "You" : (c === "w" ? "White" : "Black");
     el.querySelector(".captured").innerHTML = `${capturedBy(c)}<span class="adv">${diff > 0 ? "+" + diff : ""}</span>`;
   };
   fill($("topPlayer"), flipped ? "w" : "b");
@@ -994,8 +1022,9 @@ function renderStatus() {
   } else if (inCheck(s)) {
     el.textContent = `${s.turn === "w" ? "White" : "Black"} is in check!`;
     el.classList.add("alert");
-  } else if (mode.bot) {
-    el.textContent = s.turn === mode.human ? "Your move" : `${mode.bot.name} is thinking…`;
+  } else if (isBotGame()) {
+    const b = botFor(s.turn);
+    el.textContent = !b ? "Your move" : mode.paused ? `Paused · ${b.name} to move` : `${b.name} is thinking…`;
   } else {
     el.textContent = `${s.turn === "w" ? "White" : "Black"} to move`;
   }
@@ -1673,10 +1702,13 @@ const BOTS = [
     blurb: "Full strength. Good luck." },
 ];
 const botById = id => BOTS.find(b => b.id === id);
-let mode = { bot: null, human: "w", plan: "vienna" };
+let mode = { bot: null, human: "w", plan: "vienna", bots: { w: null, b: null } };
 const openingsAnnounced = new Set();   // bot: null = two players on one screen
 let botToken = 0, botThinking = false;
-const botFor = c => (mode.bot && c !== mode.human) ? mode.bot : null;
+// mode.bots holds the bot on each side (null = a person). mode.bot is the single opponent in a "you vs bot" game.
+const botFor = c => (mode.bots && mode.bots[c]) || null;
+const isBotGame = () => !!(mode.bots && (mode.bots.w || mode.bots.b));
+const spectating = () => !!(mode.bots && mode.bots.w && mode.bots.b);   // bot vs bot
 
 // Avatar markup. Sonflower: four queens orbiting a blunder (??) badge.
 function botAvatar(bot, size) {
@@ -1749,15 +1781,17 @@ async function chooseBotMove(bot) {
 }
 
 async function maybeBotMove() {
-  if (!mode.bot || game.result || botThinking || game.state.turn === mode.human) return;
+  const bot = botFor(game.state.turn);
+  if (!bot || game.result || botThinking || mode.paused) return;
   if (player && !player.ready && !player.failed) { setTimeout(maybeBotMove, 300); return; }   // engine still loading
   const token = ++botToken, ply = game.history.length, t0 = performance.now();
   botThinking = true; renderStatus(); renderPlayers();
   let move;
-  try { move = await chooseBotMove(mode.bot); } finally { botThinking = false; renderPlayers(); }
-  const wait = Math.max(0, 450 - (performance.now() - t0));   // don't reply instantly
+  try { move = await chooseBotMove(bot); } finally { botThinking = false; renderPlayers(); }
+  const pace = spectating() ? mode.speed : 450;
+  const wait = Math.max(0, pace - (performance.now() - t0));   // don't reply instantly
   setTimeout(() => {
-    if (token !== botToken || game.history.length !== ply || game.result || !move) {
+    if (token !== botToken || game.history.length !== ply || game.result || !move || mode.paused) {
       renderStatus();
       maybeBotMove();   // the position changed while it was thinking (undo, new game): think again if it's still its turn
       return;
@@ -1773,7 +1807,20 @@ function stopBot() {
 
 /* ---------- new game screen ---------- */
 let chosenBot = "sonflower", chosenColor = "w";
+let matchSpeed = 800, vsWhite = "gothamchess", vsBlack = "stockfish";
+function renderMatchBar() {
+  const bar = $("matchBar");
+  if (!bar) return;
+  bar.hidden = !spectating();
+  $("pauseBtn").textContent = mode.paused ? "▶ Resume" : "❚❚ Pause";
+  for (const b of $("speedSeg").querySelectorAll("button")) b.classList.toggle("on", +b.dataset.ms === matchSpeed);
+}
 function renderPlayModal() {
+  for (const [id, val] of [["vsWhite", vsWhite], ["vsBlack", vsBlack]]) {
+    const sel = $(id);
+    if (!sel.options.length) sel.innerHTML = BOTS.map(b => `<option value="${b.id}">${b.name} (${b.rating})</option>`).join("");
+    sel.value = val;
+  }
   const grid = $("botGrid");
   grid.innerHTML = "";
   for (const b of BOTS) {
@@ -1793,14 +1840,20 @@ function openPlayModal() {
   renderPlayModal();
   $("playModal").classList.add("show");
 }
-function startGame(bot, humanColor) {
+function startGame(bot, humanColor, matchBots) {
   $("playModal").classList.remove("show");
   $("endOverlay").classList.remove("show");
   $("promoOverlay").classList.remove("show");
   stopBot();
-  mode = { bot, human: humanColor, plan: Math.random() < .5 ? "vienna" : "london" };
+  const plan = Math.random() < .5 ? "vienna" : "london";
+  if (matchBots) {
+    mode = { bot: null, human: null, plan, bots: { w: matchBots.w, b: matchBots.b }, speed: matchSpeed, paused: false };
+  } else {
+    mode = { bot, human: humanColor, plan, bots: { w: bot && humanColor !== "w" ? bot : null, b: bot && humanColor !== "b" ? bot : null } };
+  }
   openingsAnnounced.clear(); pendingOpeningLine = null;
   flipped = !!bot && humanColor === "b";
+  renderMatchBar();
   premoves = []; selPremove = false;
   game.reset(); selected = -1;
   hideBubble(); commented.clear(); shownBadgeKey = ""; toppleKey = -1; liftSq = -1;
@@ -1808,7 +1861,10 @@ function startGame(bot, humanColor) {
   render();
   dealIn();
   playSound("gameStart");
-  if (bot) setTimeout(() => say("greet", 2), 500);
+  if (matchBots) {
+    setTimeout(() => say("greet", 2, 1, "w"), 500);
+    setTimeout(() => say("greet", 2, 1, "b"), 3200);
+  } else if (bot) setTimeout(() => say("greet", 2), 500);
   analyzeLoop();
   setTimeout(maybeBotMove, 600);   // let the pieces land first
 }
@@ -2025,11 +2081,14 @@ const DIALOGUE = {
 
 let bubbleTimer = 0, bubblePriority = 0, lastLine = "";
 const commented = new Set();
-function say(event, priority = 1, chance = 1) {
-  if (!mode.bot || Math.random() > chance) return;
-  const lines = (DIALOGUE[mode.bot.id] || {})[event];
+function say(event, priority = 1, chance = 1, color = null) {
+  if (!color) color = mode.human ? other(mode.human) : null;   // you vs bot: the bot speaks
+  const bot = color && botFor(color);
+  if (!bot || Math.random() > chance) return;
+  const lines = (DIALOGUE[bot.id] || {})[event];
   if (!lines || !lines.length) return;
   const el = $("bubble");
+  el.classList.toggle("at-bottom", color === (flipped ? "b" : "w"));
   if (el.classList.contains("show") && priority < bubblePriority) return;   // don't talk over something important
   let line = lines[Math.floor(Math.random() * lines.length)];
   if (line === lastLine && lines.length > 1) line = lines[(lines.indexOf(line) + 1) % lines.length];
@@ -2043,7 +2102,7 @@ function hideBubble() { clearTimeout(bubbleTimer); $("bubble").classList.remove(
 
 // When Stockfish finishes rating a move, the bot reacts to it.
 function commentOnRatings() {
-  if (!mode.bot) return;
+  if (!isBotGame()) return;
   const n = game.history.length;
   for (let i = Math.max(0, n - 2); i < n; i++) {
     const key = keyAt(i + 1);
@@ -2051,17 +2110,20 @@ function commentOnRatings() {
     const cls = classifyMove(i);
     if (!cls) continue;
     commented.add(key);
-    const byHuman = game.history[i].state.turn === mode.human;
-    if (byHuman) {
-      if (cls === "brilliant") say("userBrilliant", 2);
-      else if (cls === "great" && mode.bot.id === "gothamchess") say("userBrilliant", 2, 0.5);
-      else if (cls === "great") say("userGreat", 2, 0.7);
-      else if (cls === "blunder") say("userBlunder", 2);
-      else if (cls === "mistake" || cls === "miss") say("userBlunder", 1, 0.4);
-    } else if (mode.bot.worst && cls === "blunder") {
-      say("myBlunder", 1, 0.45);
-    } else if (cls === "brilliant" || cls === "great") {
-      say("myBrilliant", 2, cls === "brilliant" ? 1 : 0.4);
+    const mover = game.history[i].state.turn, opp = other(mover);
+    const moverBot = botFor(mover), oppBot = botFor(opp);
+    // the other side reacts to this move (in bot vs bot, the opposing bot)
+    if (oppBot && !(moverBot && (cls === "brilliant" || cls === "great"))) {
+      if (cls === "brilliant") say("userBrilliant", 2, 1, opp);
+      else if (cls === "great" && oppBot.id === "gothamchess") say("userBrilliant", 2, 0.5, opp);
+      else if (cls === "great") say("userGreat", 2, 0.7, opp);
+      else if (cls === "blunder") say("userBlunder", 2, moverBot && moverBot.worst ? 0.3 : 1, opp);
+      else if (cls === "mistake" || cls === "miss") say("userBlunder", 1, 0.4, opp);
+    }
+    // a bot comments on its own move
+    if (moverBot) {
+      if (moverBot.worst && cls === "blunder") say("myBlunder", 1, 0.45, mover);
+      else if (cls === "brilliant" || cls === "great") say("myBrilliant", 2, cls === "brilliant" ? 1 : 0.4, mover);
     }
   }
 }
@@ -2120,7 +2182,8 @@ function canLift(sq) {
   if (sq < 0 || game.result || drag) return false;
   const p = (premoves.length ? premoveBoard() : game.state.board)[sq];
   if (!p) return false;
-  return mode.bot ? colorOf(p) === mode.human : colorOf(p) === game.state.turn;
+  if (spectating()) return false;
+  return isBotGame() ? colorOf(p) === mode.human : colorOf(p) === game.state.turn;
 }
 function setLift(sq) {
   if (sq === liftSq) return;
@@ -2270,7 +2333,7 @@ function commit(m, opts = {}) {
   const animate = !dropInProgress && !opts.instant;
   const prevPiece = game.state.board[m.from];
   const rookSac = typeOf(prevPiece) === "r" && isSacrifice(game.state, m);
-  const byBot = !!(mode.bot && game.state.turn !== mode.human);
+  const byBot = !!botFor(game.state.turn);
   // "self" = the side at the bottom of the board, "opponent" = the side at the top
   const mover = game.state.turn, isSelf = mover === (flipped ? "b" : "w");
   const san = game.play(m);
@@ -2288,25 +2351,26 @@ function commit(m, opts = {}) {
   if (game.result && san.includes("#") && !reduceMotion()) {
     setTimeout(() => { boardEl.classList.remove("shake"); void boardEl.offsetWidth; boardEl.classList.add("shake"); }, 260);
   }
-  // the bot talks
-  if (mode.bot && game.result) {
+  // the bots talk
+  const moverBot = botFor(mover), oppColor = other(mover), oppBot = botFor(oppColor);
+  if (isBotGame() && game.result) {
     const w = game.result.winner;
-    setTimeout(() => say(!w ? "draw" : w === mode.human ? "lose" : "win", 3), 250);
-  } else if (byBot && pendingOpeningLine) {
-    say(pendingOpeningLine, 2); pendingOpeningLine = null;
-  } else if (byBot && typeOf(m.promo ? "x" : prevPiece) === "r" && rookSac) {
-    say("rookSac", 2);
-  } else if (byBot) {
-    if (san.includes("+")) say("check", 1, 0.6);
-    else if (captured) say("capture", 1, 0.35);
-    else say("move", 1, mode.bot.worst ? 0.45 : 0.25);
-  } else if (mode.bot && typeOf(prevPiece) === "r" && rookSac) {
-    say("rookSac", 2);
-  } else if (mode.bot) {
-    if (san.includes("+")) say("userCheck", 1, 0.5);
-    else if (captured) say("userCapture", 1, 0.3);
+    // bot vs bot: the winner gloats (white speaks on a draw); you vs bot: the bot reacts
+    const speaker = spectating() ? (w || "w") : other(mode.human);
+    setTimeout(() => say(!w ? "draw" : w === speaker ? "win" : "lose", 3, 1, speaker), 250);
+  } else if (moverBot && pendingOpeningLine) {
+    say(pendingOpeningLine, 2, 1, mover); pendingOpeningLine = null;
+  } else if (typeOf(m.promo ? "x" : prevPiece) === "r" && rookSac && (moverBot || oppBot)) {
+    say("rookSac", 2, 1, moverBot ? mover : oppColor);
+  } else if (moverBot) {
+    if (san.includes("+")) say("check", 1, 0.6, mover);
+    else if (captured) say("capture", 1, 0.35, mover);
+    else say("move", 1, moverBot.worst ? 0.45 : spectating() ? 0.18 : 0.25, mover);
+  } else if (oppBot) {
+    if (san.includes("+")) say("userCheck", 1, 0.5, oppColor);
+    else if (captured) say("userCapture", 1, 0.3, oppColor);
   }
-  if (game.result && game.result.winner && (!mode.bot || game.result.winner === mode.human)) setTimeout(confetti, 200);
+  if (game.result && game.result.winner && (!isBotGame() || spectating() || game.result.winner === mode.human)) setTimeout(confetti, 200);
   if (game.result) {
     if (san.includes("#")) { playSound("check"); playSound("gameEnd"); }   // checkmate = check + game end, played together
     else playSound(game.result.winner ? "gameEnd" : "gameDraw");
@@ -2339,7 +2403,8 @@ function askPromotion(options) {
 function showEnd() {
   if (!game.result) return;   // the game was undone or restarted before the popup appeared
   let title = game.result.title;
-  if (mode.bot && game.result.winner) title = game.result.winner === mode.human ? "You Won!" : `${mode.bot.name} Won`;
+  if (spectating() && game.result.winner) title = `${botFor(game.result.winner).name} Won`;
+  else if (isBotGame() && game.result.winner) title = game.result.winner === mode.human ? "You Won!" : `${botFor(game.result.winner).name} Won`;
   $("endTitle").textContent = title;
   $("endReason").textContent = game.result.reason;
   $("endOverlay").classList.add("show");
@@ -2366,7 +2431,8 @@ boardEl.addEventListener("pointerdown", e => {
     if (!selPremove && game.legal.some(m => m.from === selected && m.to === sq)) { attemptMove(selected, sq); return; }
     if (selPremove && premoveTargets(shown, selected).includes(sq)) { queuePremove(selected, sq); return; }
   }
-  if (p && !(mode.bot && colorOf(p) !== mode.human)) {
+  if (spectating()) return;   // watching a bot match
+  if (p && !(isBotGame() && colorOf(p) !== mode.human)) {
     // your own piece when it's your turn = normal move; the waiting side's piece = premove
     const isPremove = colorOf(p) !== turn;
     drag = { from: sq, piece: p, premove: isPremove, startX: e.clientX, startY: e.clientY, moved: false, wasSelected: selected === sq, ghost: null };
@@ -2456,6 +2522,22 @@ $("endNew").onclick = openPlayModal;
 $("playClose").onclick = () => $("playModal").classList.remove("show");
 $("playModal").onclick = e => { if (e.target === $("playModal")) $("playModal").classList.remove("show"); };
 $("friendBtn").onclick = () => startGame(null, "w");
+$("vsWhite").onchange = e => { vsWhite = e.target.value; };
+$("vsBlack").onchange = e => { vsBlack = e.target.value; };
+$("vsSwap").onclick = () => { [vsWhite, vsBlack] = [vsBlack, vsWhite]; renderPlayModal(); };
+$("vsBtn").onclick = () => startGame(null, null, { w: botById(vsWhite), b: botById(vsBlack) });
+$("pauseBtn").onclick = () => {
+  if (!spectating()) return;
+  mode.paused = !mode.paused;
+  if (mode.paused) stopBot();
+  renderMatchBar(); renderStatus();
+  if (!mode.paused) maybeBotMove();
+};
+for (const b of $("speedSeg").querySelectorAll("button")) b.onclick = () => {
+  matchSpeed = +b.dataset.ms;
+  if (spectating()) mode.speed = matchSpeed;
+  renderMatchBar();
+};
 $("playBtn").onclick = () => startGame(botById(chosenBot), chosenColor === "r" ? (Math.random() < .5 ? "w" : "b") : chosenColor);
 for (const btn of $("colorSeg").querySelectorAll("button")) btn.onclick = () => { chosenColor = btn.dataset.c; renderPlayModal(); };
 $("endClose").onclick = () => $("endOverlay").classList.remove("show");
@@ -2465,9 +2547,10 @@ $("undoBtn").onclick = () => {
   stopBot();
   if (game.undo()) {
     selected = -1;
+    if (spectating()) { mode.paused = true; renderMatchBar(); }   // match: step back one move and pause
     // against a bot, go back to your own turn
-    if (mode.bot && game.state.turn !== mode.human && game.history.length) game.undo();
-    say("takeback", 1, 0.6);
+    else if (isBotGame() && game.state.turn !== mode.human && game.history.length) game.undo();
+    if (!spectating()) say("takeback", 1, 0.6);
   }
   render();
   analyzeLoop();
@@ -2506,7 +2589,7 @@ function stickyToast(html) {
 function buildPGN() {
   const h = game.history;
   const res = !game.result ? "*" : !game.result.winner ? "1/2-1/2" : game.result.winner === "w" ? "1-0" : "0-1";
-  const name = c => mode.bot ? (c === mode.human ? "You" : `${mode.bot.name} (bot)`) : (c === "w" ? "White" : "Black");
+  const name = c => botFor(c) ? `${botFor(c).name} (bot)` : isBotGame() ? "You" : (c === "w" ? "White" : "Black");
   const d = new Date(), pad = n => String(n).padStart(2, "0");
   const tags = [
     ["Event", "My Chess My Rules"], ["Site", location.href.split("#")[0].split("?")[0]],
@@ -2569,6 +2652,7 @@ checkForUpdate(true);
 setInterval(() => checkForUpdate(false), 60000);
 loadOpenings();
 window.MCMR = { game, legalMoves, applyMove, initialState, toSAN, render, BOTS, startGame, evalCache, classifyMove };
+renderMatchBar();
 </script>
 </body>
 </html>
