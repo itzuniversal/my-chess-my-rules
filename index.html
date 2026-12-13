@@ -181,6 +181,35 @@
   .moves { flex: 1; overflow-y: auto; font-size: 14px; }
   .moves table { width: 100%; border-collapse: collapse; }
   .moves td { padding: 5px 10px; }
+  .moves td:not(.num):not(:empty) { cursor: default; border-radius: 3px; transition: background .12s; }
+  .moves td:not(.num):not(:empty):hover { background: #3a3835; }
+  .moves-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 10px 6px 16px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em;
+    color: var(--muted); border-bottom: 1px solid #3a3835;
+  }
+  .moves-head button {
+    flex: none; padding: 6px 10px; font-size: 12px; text-transform: none; letter-spacing: 0;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .toast {
+    position: fixed; left: 50%; bottom: 28px; z-index: 90; transform: translate(-50%, 20px);
+    background: #1f1e1b; color: var(--text); border: 1px solid #3a3835; border-radius: 8px;
+    padding: 10px 16px; font-size: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.45);
+    opacity: 0; pointer-events: none; transition: opacity .2s, transform .25s cubic-bezier(.2,1.2,.3,1);
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast b { color: var(--accent); }
+  /* bot is thinking */
+  .player.thinking .pname::after {
+    content: "•••"; margin-left: 6px; letter-spacing: 2px; color: var(--muted);
+    animation: thinkDots 1.1s ease-in-out infinite;
+  }
+  @keyframes thinkDots { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+  /* photo avatars */
+  .bot-av.photo { overflow: hidden; background: #222; }
+  .bot-av.photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .bot-detail .fan-note { margin-top: 6px; font-size: 11px; color: #8b8987; font-style: italic; }
   .moves tr:nth-child(odd) { background: #2b2926; }
   .moves td.num { color: var(--muted); width: 44px; }
   .moves td.cur { background: #4b4847; border-radius: 3px; font-weight: 700; }
@@ -426,6 +455,7 @@
   <div class="status" id="status"></div>
   <div class="opening" id="opening" hidden></div>
   <div class="feedback" id="feedback"><span class="muted">Loading Stockfish…</span></div>
+  <div class="moves-head"><span>Moves</span><button id="copyBtn" title="Copy this game as PGN">⧉ Copy game</button></div>
   <div class="moves" id="moves"><table><tbody id="moveBody"></tbody></table></div>
   <div class="controls">
     <button id="undoBtn" title="Take back (Ctrl+Z)">↶ Undo</button>
@@ -467,6 +497,8 @@
     </div>
   </div>
 </div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <!-- Lists the boards/pieces in ./assets. If it's missing, the game falls back to plain colors + text pieces. -->
 <!-- config.js says where the Stockfish server is. Without it the game uses Stockfish in the browser. -->
@@ -837,6 +869,7 @@ function render() {
   const s = game.state;
   boardEl.querySelectorAll(".sq").forEach(n => n.remove());
   const targets = selected >= 0 && !selPremove ? game.legal.filter(m => m.from === selected) : [];
+  const preTargets = selected >= 0 && selPremove ? premoveTargets(premoves.length ? premoveBoard() : s.board, selected) : [];
   const shown = premoves.length ? premoveBoard() : s.board;
   const preSquares = new Set(premoves.flatMap(pm => [pm.from, pm.to]));
   const checkSq = inCheck(s) ? kingSquare(s.board, s.turn) : -1;
@@ -892,6 +925,10 @@ function render() {
       const mark = document.createElement("div");
       mark.className = p || targets.find(m => m.to === sq).flag === "ep" ? "ring" : "dot";
       d.appendChild(mark);
+    } else if (preTargets.includes(sq)) {
+      const mark = document.createElement("div");   // premove targets get the same dots
+      mark.className = p ? "ring" : "dot";
+      d.appendChild(mark);
     }
     frag.appendChild(d);
   }
@@ -926,7 +963,7 @@ function renderPlayers() {
   const fill = (el, c) => {
     const diff = material[c] - material[other(c)];
     const bot = botFor(c);
-    el.className = "player" + (s.turn === c && !game.result ? " active" : "");
+    el.className = "player" + (s.turn === c && !game.result ? " active" : "") + (botThinking && botFor(c) ? " thinking" : "");
     const key = c + "|" + (bot ? bot.id : "") + "|" + theme.pieces;
     if (el.dataset.key !== key) {
       el.dataset.key = key;
@@ -1190,9 +1227,9 @@ class Engine {
   stop() { this.send("stop"); }
   // One search: { moves, multipv, depth, movetime, skill }.
   // Resolves { best, lines: { 1: { score, pv }, 2: ... } }; score is from the side to move.
-  search({ moves = "", multipv = 1, depth = 12, movetime = 0, skill = 20 }) {
+  search({ moves = "", multipv = 1, depth = 12, movetime = 0, skill = 20, searchmoves = "" }) {
     const setup = [`setoption name Skill Level value ${skill}`, `position startpos${moves ? " moves " + moves : ""}`];
-    const go = movetime ? `go movetime ${movetime}` : `go depth ${depth}`;
+    const go = (movetime ? `go movetime ${movetime}` : `go depth ${depth}`) + (searchmoves ? ` searchmoves ${searchmoves}` : "");
     const job = this.queue.then(() => new Promise(resolve => {
       if (this.failed) return resolve(null);
       const lines = {};
@@ -1617,6 +1654,10 @@ function tweenEvalNumber(el, label) {
 const BOTS = [
   { id: "sonflower", name: "Sonflower", rating: "??", worst: true,
     blurb: "Looks at every legal move, then plays the very worst one. Powered by worstfish." },
+  { id: "gothamchess", name: "GothamChess", rating: 3000, skill: 20, movetime: 1200, repertoire: true,
+    photo: "assets/bots/gothamchess.jpg",
+    blurb: "Always plays his favorites: the Vienna Gambit or the London System with White, the Scandinavian, King's Indian or Grünfeld with Black.",
+    disclaimer: "Fan-made bot. Not made, endorsed or affiliated with Levy Rozman / GothamChess." },
   { id: "pip", name: "Pip", rating: 400, skill: 0, depth: 1, color: "#7fa650",
     blurb: "Just learned how the knight moves. Mostly." },
   { id: "marigold", name: "Marigold", rating: 900, skill: 3, depth: 3, color: "#d99a1e",
@@ -1629,12 +1670,16 @@ const BOTS = [
     blurb: "Full strength. Good luck." },
 ];
 const botById = id => BOTS.find(b => b.id === id);
-let mode = { bot: null, human: "w" };   // bot: null = two players on one screen
+let mode = { bot: null, human: "w", plan: "vienna" };
+const openingsAnnounced = new Set();   // bot: null = two players on one screen
 let botToken = 0, botThinking = false;
 const botFor = c => (mode.bot && c !== mode.human) ? mode.bot : null;
 
 // Avatar markup. Sonflower: four queens orbiting a blunder (??) badge.
 function botAvatar(bot, size) {
+  if (bot.photo) {
+    return `<div class="bot-av photo" style="--s:${size}px" title="${bot.disclaimer || bot.name}"><img src="${bot.photo}" alt="${bot.name}"></div>`;
+  }
   if (bot.worst) {
     const q = c => (window.PIECE_IMAGES && PIECE_IMAGES[DEFAULT_PIECES])
       ? `<img class="q-${c}" src="${pieceUrl(DEFAULT_PIECES, c + "q")}" alt="">`
@@ -1645,10 +1690,46 @@ function botAvatar(bot, size) {
   return `<div class="bot-av" style="--s:${size}px;--c:${bot.color}">${bot.name[0]}</div>`;
 }
 
+// GothamChess's repertoire, in the order he plays it
+function repertoireMoves() {
+  const s = game.state, b = s.board;
+  if (s.turn === "w") {
+    return mode.plan === "london"
+      ? { name: "london", moves: ["d2d4", "c1f4", "e2e3", "g1f3", "c2c3", "b1d2", "f1d3", "h2h3", "e1g1"] }
+      : { name: "vienna", moves: ["e2e4", "b1c3", "f2f4", "g1f3", "f1c4", "d2d3", "e1g1"] };
+  }
+  const first = game.history[0] && uciOf(game.history[0].move);
+  if (first === "e2e4") {
+    // Scandinavian: 1...d5, recapture with the queen, queen to a5, then develop
+    return { name: "scandi", moves: ["d7d5", "d8d5", "d5a5", "g8f6", "c8f5", "c7c6", "e7e6", "b8d7", "f8e7", "e8g8"] };
+  }
+  // White pawn on c4 and knight on c3: Grünfeld. Otherwise a King's Indian setup.
+  if (b[34] === "wp" && b[42] === "wn") return { name: "grunfeld", moves: ["g8f6", "g7g6", "d7d5", "f8g7", "e8g8", "c7c5"] };
+  return { name: "kid", moves: ["g8f6", "g7g6", "f8g7", "d7d6", "e8g8", "e7e5", "b8d7"] };
+}
+let pendingOpeningLine = null;
+
 async function chooseBotMove(bot) {
   const key = keyAt(game.history.length);
   const moves = game.legal;
   if (!player || player.failed) return moves[Math.floor(Math.random() * moves.length)];
+  if (bot.repertoire && game.history.length < 22) {
+    const plan = repertoireMoves();
+    const u = plan.moves.find(u => moves.some(m => uciOf(m) === u));
+    if (u) {
+      // keep it sound: play it if Stockfish rates it within about a pawn of its best move
+      const depth = player.full ? 14 : 10;
+      const best = await player.search({ moves: key, depth, multipv: 1 });
+      const mine = await player.search({ moves: key, depth, multipv: 1, searchmoves: u });
+      const val = r => { const l = r && r.lines[1]; if (!l) return null; const sc = l.score; return sc.mate != null ? (sc.mate > 0 ? 100000 - sc.mate : -100000 - sc.mate) : sc.cp; };
+      const vb = val(best), vm = val(mine);
+      if (vb != null && vm != null && vm >= vb - 100) {
+        if (!openingsAnnounced.has(plan.name)) { openingsAnnounced.add(plan.name); pendingOpeningLine = plan.name; }
+        return moves.find(m => uciOf(m) === u);
+      }
+      if (best && best.best) return moves.find(m => uciOf(m) === best.best) || moves[0];
+    }
+  }
   if (bot.worst) {
     // worstfish: score every legal move, then pick the lowest
     const res = await player.search({ moves: key, depth: player.remote || player.full ? 10 : 6, multipv: Math.min(256, moves.length), skill: 20 });
@@ -1668,9 +1749,9 @@ async function maybeBotMove() {
   if (!mode.bot || game.result || botThinking || game.state.turn === mode.human) return;
   if (player && !player.ready && !player.failed) { setTimeout(maybeBotMove, 300); return; }   // engine still loading
   const token = ++botToken, ply = game.history.length, t0 = performance.now();
-  botThinking = true; renderStatus();
+  botThinking = true; renderStatus(); renderPlayers();
   let move;
-  try { move = await chooseBotMove(mode.bot); } finally { botThinking = false; }
+  try { move = await chooseBotMove(mode.bot); } finally { botThinking = false; renderPlayers(); }
   const wait = Math.max(0, 450 - (performance.now() - t0));   // don't reply instantly
   setTimeout(() => {
     if (token !== botToken || game.history.length !== ply || game.result || !move) {
@@ -1700,7 +1781,7 @@ function renderPlayModal() {
     grid.appendChild(opt);
   }
   const b = botById(chosenBot);
-  $("botDetail").innerHTML = `${botAvatar(b, 72)}<div><h4>${b.name} <span class="rating">(${b.rating})</span></h4><p>${b.blurb}</p></div>`;
+  $("botDetail").innerHTML = `${botAvatar(b, 72)}<div><h4>${b.name} <span class="rating">(${b.rating})</span></h4><p>${b.blurb}</p>${b.disclaimer ? `<p class="fan-note">${b.disclaimer}</p>` : ""}</div>`;
   for (const btn of $("colorSeg").querySelectorAll("button")) btn.classList.toggle("on", btn.dataset.c === chosenColor);
   onEngineStatus();
 }
@@ -1714,7 +1795,8 @@ function startGame(bot, humanColor) {
   $("endOverlay").classList.remove("show");
   $("promoOverlay").classList.remove("show");
   stopBot();
-  mode = { bot, human: humanColor };
+  mode = { bot, human: humanColor, plan: Math.random() < .5 ? "vienna" : "london" };
+  openingsAnnounced.clear(); pendingOpeningLine = null;
   flipped = !!bot && humanColor === "b";
   premoves = []; selPremove = false;
   game.reset(); selected = -1;
@@ -1904,6 +1986,38 @@ const DIALOGUE = {
     draw: ["½-½."],
     takeback: ["Recomputing."],
   },
+  gothamchess: {
+    greet: [
+      "Let's go, chat. Opening prep is loaded.",
+      "Alright, let's play some chess.",
+      "Welcome in. You know what I'm about to play.",
+    ],
+    vienna: ["The Vienna Gambit. Obviously.", "Vienna Gambit, chat. Here we go."],
+    london: ["The London System. Don't tell anyone.", "London. Bishop to f4. Every single time."],
+    scandi: ["Scandinavian. The queen comes out, chat.", "1...d5. You knew it was coming."],
+    kid: ["King's Indian setup. Everything goes on g7.", "Fianchetto. Castle. Then we attack."],
+    grunfeld: ["Grünfeld. Take the center, I'll blow it up.", "Give me the center. I'll take it back."],
+    move: [
+      "I fit 6 bishops up my ass.",
+      "Textbook. Write that down, chat.",
+      "Developing. Like a responsible adult.",
+      "Chat, this is all theory.",
+      "Pressure. Pressure. Pressure.",
+    ],
+    rookSac: ["And he sacrifices... THE ROOK!!!!"],
+    myBrilliant: ["Brilliant!!!"],
+    capture: ["Free material, chat.", "I'll take that.", "I fit 6 bishops up my ass."],
+    check: ["Check. Chat, see where this is going?", "Check!"],
+    userCheck: ["Okay, that's annoying.", "A check! They're fighting back, chat."],
+    userCapture: ["Hm. Fair.", "Did I miss that? Don't clip it."],
+    userBlunder: ["CHAT. Did you see that?", "Oh no. Oh no no no.", "And that's why you check every capture."],
+    userGreat: ["Okay, that's a good move. Respect."],
+    userBrilliant: ["Brilliant!!!", "Brilliant!!! Chat, I'm stunned."],
+    win: ["GG! That's the power of opening prep.", "Good game. That one's going in the recap."],
+    lose: ["Chat... that did not just happen.", "Well played. I'm reviewing this tonight."],
+    draw: ["A draw. I'll take it."],
+    takeback: ["Takebacks? Just this once, chat."],
+  },
 };
 
 let bubbleTimer = 0, bubblePriority = 0, lastLine = "";
@@ -1937,11 +2051,14 @@ function commentOnRatings() {
     const byHuman = game.history[i].state.turn === mode.human;
     if (byHuman) {
       if (cls === "brilliant") say("userBrilliant", 2);
+      else if (cls === "great" && mode.bot.id === "gothamchess") say("userBrilliant", 2, 0.5);
       else if (cls === "great") say("userGreat", 2, 0.7);
       else if (cls === "blunder") say("userBlunder", 2);
       else if (cls === "mistake" || cls === "miss") say("userBlunder", 1, 0.4);
     } else if (mode.bot.worst && cls === "blunder") {
       say("myBlunder", 1, 0.45);
+    } else if (cls === "brilliant" || cls === "great") {
+      say("myBrilliant", 2, cls === "brilliant" ? 1 : 0.4);
     }
   }
 }
@@ -2148,6 +2265,8 @@ function commit(m, opts = {}) {
   const capSq = m.flag === "ep" ? m.to + (game.state.turn === "w" ? 8 : -8) : m.to;
   const capPiece = game.state.board[capSq] && capSq !== m.from ? game.state.board[capSq] : null;
   const animate = !dropInProgress && !opts.instant;
+  const prevPiece = game.state.board[m.from];
+  const rookSac = typeOf(prevPiece) === "r" && isSacrifice(game.state, m);
   const byBot = !!(mode.bot && game.state.turn !== mode.human);
   // "self" = the side at the bottom of the board, "opponent" = the side at the top
   const mover = game.state.turn, isSelf = mover === (flipped ? "b" : "w");
@@ -2170,10 +2289,16 @@ function commit(m, opts = {}) {
   if (mode.bot && game.result) {
     const w = game.result.winner;
     setTimeout(() => say(!w ? "draw" : w === mode.human ? "lose" : "win", 3), 250);
+  } else if (byBot && pendingOpeningLine) {
+    say(pendingOpeningLine, 2); pendingOpeningLine = null;
+  } else if (byBot && typeOf(m.promo ? "x" : prevPiece) === "r" && rookSac) {
+    say("rookSac", 2);
   } else if (byBot) {
     if (san.includes("+")) say("check", 1, 0.6);
     else if (captured) say("capture", 1, 0.35);
     else say("move", 1, mode.bot.worst ? 0.45 : 0.25);
+  } else if (mode.bot && typeOf(prevPiece) === "r" && rookSac) {
+    say("rookSac", 2);
   } else if (mode.bot) {
     if (san.includes("+")) say("userCheck", 1, 0.5);
     else if (captured) say("userCapture", 1, 0.3);
@@ -2346,6 +2471,51 @@ $("undoBtn").onclick = () => {
   maybeBotMove();
 };
 $("flipBtn").onclick = () => { flipped = !flipped; render(); };
+
+// ---------- copy the game as PGN ----------
+function buildPGN() {
+  const h = game.history;
+  const res = !game.result ? "*" : !game.result.winner ? "1/2-1/2" : game.result.winner === "w" ? "1-0" : "0-1";
+  const name = c => mode.bot ? (c === mode.human ? "You" : `${mode.bot.name} (bot)`) : (c === "w" ? "White" : "Black");
+  const d = new Date(), pad = n => String(n).padStart(2, "0");
+  const tags = [
+    ["Event", "My Chess My Rules"], ["Site", location.href.split("#")[0].split("?")[0]],
+    ["Date", `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}`],
+    ["White", name("w")], ["Black", name("b")], ["Result", res],
+  ];
+  const op = currentOpening();
+  if (op) tags.push(["ECO", op.eco], ["Opening", op.name]);
+  if (game.result) tags.push(["Termination", game.result.reason.replace(/^by /, "")]);
+  const toks = [];
+  h.forEach((x, i) => { if (i % 2 === 0) toks.push(`${i / 2 + 1}.`); toks.push(x.san); });
+  toks.push(res);
+  let line = "", body = [];
+  for (const t of toks) { if ((line + " " + t).trim().length > 80) { body.push(line.trim()); line = ""; } line += " " + t; }
+  body.push(line.trim());
+  return tags.map(([k, v]) => `[${k} "${String(v).replace(/"/g, "'")}"]`).join("\n") + "\n\n" + body.join("\n") + "\n";
+}
+let toastTimer = 0;
+function toast(html) {
+  const t = $("toast");
+  t.innerHTML = html;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
+}
+$("copyBtn").onclick = async () => {
+  const pgn = buildPGN();
+  try {
+    await navigator.clipboard.writeText(pgn);
+  } catch (e) {
+    // older browsers: copy through a hidden text box
+    const ta = document.createElement("textarea");
+    ta.value = pgn; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); } catch (e2) {}
+    ta.remove();
+  }
+  toast(`<b>Copied!</b> Paste it anywhere: chess.com analysis, lichess, a chat.`);
+};
 document.addEventListener("keydown", e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); $("undoBtn").click(); }
   else if (e.key.toLowerCase() === "f" && !e.ctrlKey) $("flipBtn").click();
