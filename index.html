@@ -22,7 +22,7 @@
   body {
     background: var(--bg);
     color: var(--text);
-    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    font-family: "Trebuchet MS", "Lucida Grande", "Lucida Sans Unicode", Tahoma, sans-serif;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -73,8 +73,8 @@
   .sq.last.l, .sq.sel.l { background: #f5f682; }
   .sq.last.d, .sq.sel.d { background: #b9ca43; }
   .sq.check::before {
-    content: ""; position: absolute; inset: 0;
-    background: radial-gradient(circle, rgba(255,0,0,.9) 0%, rgba(231,0,0,.6) 35%, rgba(169,0,0,0) 75%);
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse at center, #ff0000 0%, #e70000 25%, rgba(169,0,0,0) 89%, rgba(158,0,0,0) 100%);
   }
   .sq.hover { box-shadow: inset 0 0 0 4px rgba(255,255,255,.65); }
   /* queued premoves: red from/to squares, drawn over any board theme */
@@ -98,11 +98,12 @@
   }
   .board.fresh-sel .dot, .board.fresh-sel .ring { animation: dotIn .18s cubic-bezier(.2,1.3,.4,1) both; }
   @keyframes dotIn { from { transform: scale(.2); opacity: 0; } }
-  .sq.check.pulse::before { animation: checkPulse .6s ease-out; }
-  @keyframes checkPulse { 0% { transform: scale(.4); opacity: 0; } 45% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); } }
+  .sq.check.pulse::before { animation: checkIn .35s ease-out; }
+  @keyframes checkIn { from { opacity: 0; } }
   /* your own pieces lift a little under the mouse */
-  .board img.piece { transition: transform .12s ease, filter .12s ease; }
-  .board .sq.mine:hover > img.piece:not(.hidden) { transform: scale(1.06); filter: drop-shadow(0 4px 4px rgba(0,0,0,.25)); }
+  .board img.piece { transition: transform .16s cubic-bezier(.2,1.3,.4,1), filter .16s ease; }
+  .board img.piece.lift { transform: translateY(-4%) scale(1.07); filter: drop-shadow(0 7px 5px rgba(0,0,0,.28)); }
+  .board.dragging img.piece { transition: none; }
 
   .piece {
     position: relative; z-index: 1;
@@ -245,6 +246,22 @@
   .sq .badge.pop.c-brilliant, .sq .badge.pop.c-great { animation: badgePop .38s cubic-bezier(.2,1.4,.4,1), shine 1s .38s ease-out; }
   @keyframes wobble { 20% { transform: rotate(-14deg); } 45% { transform: rotate(11deg); } 70% { transform: rotate(-6deg); } 100% { transform: none; } }
   @keyframes shine { 30% { transform: scale(1.18); filter: drop-shadow(0 0 8px rgba(38,194,163,.9)) drop-shadow(0 3px 5px rgba(0,0,0,.22)); } 100% { transform: none; } }
+  .fx { position: absolute; inset: 0; z-index: 9; pointer-events: none; }
+  .fx-box { position: absolute; width: 12.5%; height: 12.5%; display: grid; place-items: center; }
+  .fx-box > .piece { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .flying { position: fixed; z-index: 80; pointer-events: none; }
+  .land-ring {
+    position: absolute; inset: 18%; border-radius: 50%; border: calc(var(--board) / 220) solid rgba(255,255,255,.5);
+    animation: landRing .35s ease-out forwards;
+  }
+  @keyframes landRing { from { transform: scale(.5); opacity: .8; } to { transform: scale(1.25); opacity: 0; } }
+  .board.shake { animation: shake .45s cubic-bezier(.36,.07,.19,.97); }
+  @keyframes shake { 15%, 85% { transform: translate(-1px, 1px); } 30%, 70% { transform: translate(3px, -1px); } 50% { transform: translate(-4px, 2px); } }
+  .board img.piece.toppled { transform: rotate(-82deg) translate(-8%, 6%); filter: grayscale(.4) brightness(.85); }
+  .board img.piece.topple-anim { animation: topple .9s cubic-bezier(.5,0,.3,1.4) both; }
+  @keyframes topple { from { transform: none; } to { transform: rotate(-82deg) translate(-8%, 6%); filter: grayscale(.4) brightness(.85); } }
+  .player .captured img.piece.new { animation: trayPop .45s cubic-bezier(.2,1.5,.4,1) .35s both; }
+  @keyframes trayPop { from { transform: scale(0); } }
   .sparkle { position: absolute; z-index: 8; width: 9%; height: 9%; left: 45%; top: 45%; border-radius: 50%; pointer-events: none; }
   .moves td.new { animation: cellIn .28s cubic-bezier(.2,1,.3,1); }
   @keyframes cellIn { from { opacity: 0; transform: translateX(-8px); } }
@@ -271,7 +288,7 @@
     --s: 56px; position: relative; flex: none; width: var(--s); height: var(--s);
     border-radius: calc(var(--s) * .16); display: grid; place-items: center;
     background: var(--c, #555); color: #fff;
-    font: 800 calc(var(--s) * .44)/1 "Segoe UI", system-ui, sans-serif;
+    font: 800 calc(var(--s) * .44)/1 "Trebuchet MS", Tahoma, sans-serif;
   }
   .bot-av.sonflower { background: radial-gradient(circle at 50% 50%, #4a2622 0%, #1d1b19 75%); }
   .bot-av img.core {
@@ -282,7 +299,7 @@
   @keyframes corePulse { 50% { transform: scale(1.08); } }
   .bot-av .core {
     width: 40%; height: 40%; border-radius: 50%; display: grid; place-items: center;
-    background: #fa412d; color: #fff; font: 900 calc(var(--s) * .17)/1 "Segoe UI", system-ui, sans-serif;
+    background: #fa412d; color: #fff; font: 900 calc(var(--s) * .17)/1 "Trebuchet MS", Tahoma, sans-serif;
     letter-spacing: -.05em; box-shadow: 0 0 calc(var(--s) * .14) rgba(250, 65, 45, .75);
   }
   .bot-av .orbit { position: absolute; inset: 0; animation: orbit 7s linear infinite; }
@@ -367,6 +384,7 @@
     <span class="eval-num" id="evalNum"></span>
   </div>
   <div class="board" id="board">
+    <div class="fx" id="fx"></div>
     <div class="overlay" id="promoOverlay"><div class="promo" id="promo"></div></div>
     <div class="overlay" id="endOverlay">
       <div class="modal">
@@ -817,8 +835,7 @@ function render() {
       d.classList.add("check");
       if (checkPulseKey !== game.history.length) { checkPulseKey = game.history.length; d.classList.add("pulse"); }
     }
-    const occupant = shown[sq];
-    if (occupant && !game.result && (!mode.bot || colorOf(occupant) === mode.human)) d.classList.add("mine");
+
     if (sq === hoverSq && drag) d.classList.add("hover");
     if (preSquares.has(sq)) d.classList.add("pre");
 
@@ -830,6 +847,12 @@ function render() {
     if (p) {
       const pe = pieceEl(p);
       if (drag && drag.moved && drag.from === sq) pe.classList.add("hidden");
+      if (sq === liftSq && !drag) pe.classList.add("lift");
+      // checkmated king falls over
+      if (game.result && game.result.reason === "by checkmate" && p === game.state.turn + "k") {
+        pe.classList.add(toppleKey === game.history.length ? "toppled" : "topple-anim");
+        toppleKey = game.history.length;
+      }
       d.appendChild(pe);
     }
     if (lastCls && !premoves.length && game.lastMove && sq === game.lastMove.to) {
@@ -837,7 +860,7 @@ function render() {
       const k = game.history.length + "|" + sqName(sq) + "|" + lastCls;
       if (k !== shownBadgeKey) {
         shownBadgeKey = k; d.lastElementChild.classList.add("pop");
-        if (lastCls === "brilliant" || lastCls === "great") sparkle(d, CLASS_INFO[lastCls].color);
+        if (lastCls === "brilliant" || lastCls === "great") sparkleAt(sq, CLASS_INFO[lastCls].color);
       }
     }
     if (targets.some(m => m.to === sq)) {
@@ -1457,7 +1480,7 @@ function classifyMove(i) {
     : loss <= 0.20 ? "mistake" : "blunder";
   if (OPENINGS.ready) {
     // Book: known opening theory that Stockfish doesn't object to
-    if (loss <= 0.10 && inBookThrough(i + 1)) return "book";
+    if (loss <= 0.10 && Math.abs(e1.cp) < 90000 && inBookThrough(i + 1)) return "book";   // never call a mate "book"
   } else if (i < 8 && loss <= 0.10 && Math.abs(e1.cp) < 150) {
     // opening list unavailable: reasonable early moves while the game is still level
     let theory = true;
@@ -1513,14 +1536,20 @@ function renderFeedback() {
   const cur = evalAt(game.history.length);
   const curTxt = !cur ? "…" : cur.over ? (cur.cp === 0 ? "½-½" : cur.cp > 0 ? "1-0" : "0-1") : fmtEval(cur.cp);
   const evalTxt = `<span class="fb-eval">${curTxt}</span>`;
-  if (i < 0) { el.innerHTML = `<span class="muted">Make a move, and Stockfish will rate it.</span>${evalTxt}`; return; }
+  if (i < 0) { feedbackKey = ""; el.classList.remove("fresh"); el.innerHTML = `<span class="muted">Make a move, and Stockfish will rate it.</span>${evalTxt}`; return; }
   const cls = classifyMove(i);
   const san = game.history[i].san;
-  if (!cls) { el.innerHTML = `<span class="muted">Analysing ${san}…</span>${evalTxt}`; return; }
+  if (!cls) { feedbackKey = ""; el.classList.remove("fresh"); el.innerHTML = `<span class="muted">Analysing ${san}…</span>${evalTxt}`; return; }
   const info = CLASS_INFO[cls];
   const key = i + "|" + cls;
-  el.innerHTML = `${badgeHtml(cls)}<span><b style="color:${info.color}">${san}</b> ${info.text}</span>${evalTxt}`;
-  if (key !== feedbackKey) { feedbackKey = key; el.classList.remove("fresh"); void el.offsetWidth; el.classList.add("fresh"); }
+  if (key !== feedbackKey) {
+    feedbackKey = key;
+    el.innerHTML = `${badgeHtml(cls)}<span><b style="color:${info.color}">${san}</b> ${info.text}</span>${evalTxt}`;
+    el.classList.remove("fresh"); void el.offsetWidth; el.classList.add("fresh");
+  } else {
+    const ev = el.querySelector(".fb-eval");
+    if (ev && ev.textContent !== curTxt) ev.textContent = curTxt;   // just refresh the number
+  }
 }
 let feedbackKey = "";
 
@@ -1659,7 +1688,8 @@ function startGame(bot, humanColor) {
   flipped = !!bot && humanColor === "b";
   premoves = []; selPremove = false;
   game.reset(); selected = -1;
-  hideBubble(); commented.clear(); shownBadgeKey = "";
+  hideBubble(); commented.clear(); shownBadgeKey = ""; toppleKey = -1; liftSq = -1;
+  fxLayer().innerHTML = ""; boardEl.classList.remove("shake");
   render();
   dealIn();
   playSound("gameStart");
@@ -1895,6 +1925,61 @@ let lastSelRendered = -1, checkPulseKey = -1;     // moves dropped by drag don't
 let animUntil = 0;
 let shownBadgeKey = "";
 
+let liftSq = -1, toppleKey = -1;
+const fxLayer = () => $("fx");
+// a square-sized box in the effects layer, positioned over `sq`
+function fxBox(sq) {
+  const [x, y] = cellXY(sq);
+  const b = document.createElement("div");
+  b.className = "fx-box";
+  b.style.left = x * 12.5 + "%"; b.style.top = y * 12.5 + "%";
+  fxLayer().appendChild(b);
+  return b;
+}
+function sparkleAt(sq, color, n = 12) {
+  if (reduceMotion()) return;
+  const box = fxBox(sq);
+  for (let k = 0; k < n; k++) {
+    const s = document.createElement("div");
+    s.className = "sparkle";
+    s.style.background = k % 3 ? color : "#fff";
+    box.appendChild(s);
+    const ang = (k / n) * Math.PI * 2 + Math.random() * .4, dist = 130 + Math.random() * 110;
+    s.animate([
+      { transform: "translate(0,0) scale(1.2)", opacity: 1 },
+      { transform: `translate(${Math.cos(ang) * dist}%, ${Math.sin(ang) * dist}%) scale(.15)`, opacity: 0 },
+    ], { duration: 560 + Math.random() * 240, easing: "cubic-bezier(.15,.85,.3,1)" });
+  }
+  setTimeout(() => box.remove(), 900);
+}
+function landRing(sq) {
+  if (reduceMotion()) return;
+  const box = fxBox(sq);
+  box.innerHTML = '<div class="land-ring"></div>';
+  setTimeout(() => box.remove(), 400);
+}
+
+// Hover lift: only the piece under the mouse that you can move right now
+function canLift(sq) {
+  if (sq < 0 || game.result || drag) return false;
+  const p = (premoves.length ? premoveBoard() : game.state.board)[sq];
+  if (!p) return false;
+  return mode.bot ? colorOf(p) === mode.human : colorOf(p) === game.state.turn;
+}
+function setLift(sq) {
+  if (sq === liftSq) return;
+  const old = boardEl.querySelector(".piece.lift");
+  if (old) old.classList.remove("lift");
+  liftSq = sq;
+  if (sq >= 0) { const el = sqCell(sq) && sqCell(sq).querySelector(".piece"); if (el) el.classList.add("lift"); }
+}
+boardEl.addEventListener("pointermove", e => {
+  if (drag || performance.now() < animUntil) return setLift(-1);
+  const sq = sqFromPoint(e.clientX, e.clientY);
+  setLift(canLift(sq) ? sq : -1);
+});
+boardEl.addEventListener("pointerleave", () => setLift(-1));
+
 function softRender() {
   if (drag) { renderEvalBar(); renderFeedback(); return; }
   const wait = animUntil - performance.now();
@@ -1904,24 +1989,46 @@ function softRender() {
 const sqCell = sq => boardEl.querySelector(`.sq[data-sq="${sq}"]`);
 function cellXY(sq) { const v = flipped ? 63 - sq : sq; return [v & 7, v >> 3]; }
 
-function slidePiece(from, to, ms = 190) {
-  const cell = sqCell(to), el = cell && cell.querySelector(".piece:not(.cap-fade)");
+function slidePiece(from, to, ms = 190, opts = {}) {
+  const cell = sqCell(to), el = cell && cell.querySelector(".piece");
   if (!el || reduceMotion()) return;
+  el.classList.remove("lift");
   const size = boardEl.clientWidth / 8;
   const [fx, fy] = cellXY(from), [tx, ty] = cellXY(to);
+  const dx = (fx - tx) * size, dy = (fy - ty) * size;
   const base = getComputedStyle(el).transform;
+  const b = base === "none" ? "" : base;
   const end = base === "none" ? "translate(0,0)" : base;
+  const dist = Math.hypot(fx - tx, fy - ty);
+  ms = Math.round(ms + Math.min(90, dist * 14));   // longer moves take a touch longer
   el.style.zIndex = 6;
+  const blurPx = opts.blur ? Math.min(3.2, 1 + dist * .35) : 0;
   const a = el.animate([
-    { transform: `translate(${(fx - tx) * size}px, ${(fy - ty) * size}px) ${base === "none" ? "" : base}`, easing: "cubic-bezier(.22,.8,.3,1)" },
-    { transform: end, offset: .78, easing: "ease-out" },
-    { transform: `${end} scale(1.05)`, offset: .9 },
-    { transform: end },
-  ], { duration: ms + 50 });
+    { transform: `translate(${dx}px, ${dy}px) ${b}`, filter: `blur(${blurPx}px)`, easing: "cubic-bezier(.25,.75,.3,1)" },
+    { transform: end, filter: "blur(0px)", offset: .74, easing: "ease-out" },
+    { transform: `${end} scale(1.07, .95)`, filter: "blur(0px)", offset: .86, easing: "ease-in-out" },
+    { transform: end, filter: "blur(0px)" },
+  ], { duration: ms + 60 });
   a.onfinish = a.oncancel = () => { el.style.zIndex = ""; };
-  animUntil = Math.max(animUntil, performance.now() + ms + 20);
+  // motion blur: a fading trail of ghost copies chasing the piece
+  if (opts.blur && dist > 0) {
+    const box = fxBox(to), piece = opts.piece;
+    for (let k = 1; k <= 5; k++) {
+      const g = pieceEl(piece);
+      g.style.opacity = 0;
+      box.appendChild(g);
+      g.animate([
+        { transform: `translate(${dx}px, ${dy}px) ${b}`, opacity: .34 - k * .05, filter: `blur(${1 + k * .5}px)` },
+        { transform: end, opacity: 0, filter: "blur(0px)", offset: .74 },
+        { transform: end, opacity: 0 },
+      ], { duration: ms + 60, delay: k * 16, easing: "cubic-bezier(.25,.75,.3,1)", fill: "backwards" });
+    }
+    setTimeout(() => box.remove(), ms + 200);
+  }
+  setTimeout(() => landRing(to), Math.round(ms * .74));
+  animUntil = Math.max(animUntil, performance.now() + ms + 80);
 }
-// a little burst of colored dots (brilliant / great moves, promotions)
+// (older helper kept for compatibility: sparkles inside a square element)
 function sparkle(cell, color) {
   if (reduceMotion()) return;
   for (let k = 0; k < 10; k++) {
@@ -1937,15 +2044,30 @@ function sparkle(cell, color) {
   }
 }
 function captureEffect(piece, sq) {
-  const cell = sqCell(sq);
-  if (!cell || reduceMotion()) return;
-  const ghost = pieceEl(piece);
-  ghost.classList.add("cap-fade");
-  cell.insertBefore(ghost, cell.firstChild);
-  const ring = document.createElement("div");
-  ring.className = "cap-burst";
-  cell.appendChild(ring);
-  setTimeout(() => { ghost.remove(); ring.remove(); }, 360);
+  if (reduceMotion()) return;
+  const box = fxBox(sq);
+  box.innerHTML = '<div class="cap-burst"></div>';
+  setTimeout(() => box.remove(), 400);
+  // fly the captured piece into the capturer's row of captured pieces
+  const capturer = other(colorOf(piece));
+  const bar = $(capturer === (flipped ? "w" : "b") ? "topPlayer" : "bottomPlayer");
+  const tray = bar && bar.querySelector(".captured");
+  const from = box.getBoundingClientRect();
+  if (!tray) return;
+  const t = tray.getBoundingClientRect();
+  const fly = pieceEl(piece);
+  fly.classList.add("flying");
+  Object.assign(fly.style, { left: from.left + "px", top: from.top + "px", width: from.width + "px", height: from.height + "px" });
+  document.body.appendChild(fly);
+  const tx = t.right - from.left - from.width * .6, ty = t.top + t.height / 2 - from.top - from.height / 2;
+  const spin = (Math.random() < .5 ? -1 : 1) * (200 + Math.random() * 160);
+  fly.animate([
+    { transform: "translate(0,0) scale(1) rotate(0deg)", opacity: 1 },
+    { transform: `translate(${tx * .5}px, ${ty * .5 - 70}px) scale(.75) rotate(${spin / 2}deg)`, opacity: 1, offset: .5 },
+    { transform: `translate(${tx}px, ${ty}px) scale(.3) rotate(${spin}deg)`, opacity: .2 },
+  ], { duration: 560, easing: "cubic-bezier(.4,.1,.3,1)" }).onfinish = () => fly.remove();
+  const last = tray.querySelector("img.piece:last-of-type");
+  if (last) last.classList.add("new");
 }
 function dealIn() {
   if (reduceMotion()) return;
@@ -2010,10 +2132,15 @@ function commit(m, opts = {}) {
   else selected = -1;
   render();
   if (capPiece) captureEffect(capPiece, capSq);
-  if (m.promo) { const c = sqCell(m.to); if (c) sparkle(c, "#f7c631"); }
-  if (animate) slidePiece(m.from, m.to);
-  if (m.flag === "castleK") slidePiece(m.to + 1, m.to - 1);
-  if (m.flag === "castleQ") slidePiece(m.to - 2, m.to + 1);
+  if (m.promo) sparkleAt(m.to, "#f7c631", 16);
+  setLift(-1);
+  const blurOpts = { blur: !isSelf, piece: game.state.board[m.to] };
+  if (animate) slidePiece(m.from, m.to, 190, blurOpts);
+  if (m.flag === "castleK") slidePiece(m.to + 1, m.to - 1, 190, { blur: !isSelf, piece: game.state.board[m.to - 1] });
+  if (m.flag === "castleQ") slidePiece(m.to - 2, m.to + 1, 190, { blur: !isSelf, piece: game.state.board[m.to + 1] });
+  if (game.result && san.includes("#") && !reduceMotion()) {
+    setTimeout(() => { boardEl.classList.remove("shake"); void boardEl.offsetWidth; boardEl.classList.add("shake"); }, 260);
+  }
   // the bot talks
   if (mode.bot && game.result) {
     const w = game.result.winner;
@@ -2111,6 +2238,8 @@ boardEl.addEventListener("pointermove", e => {
   if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 4) return;
   if (!drag.moved) {
     drag.moved = true;
+    boardEl.classList.add("dragging");
+    setLift(-1);
     drag.ghost = pieceEl(drag.piece);
     drag.ghost.classList.add("ghost");
     document.body.appendChild(drag.ghost);
@@ -2125,6 +2254,7 @@ const endDrag = e => {
   if (!drag) return;
   const d = drag;
   drag = null; hoverSq = -1;
+  boardEl.classList.remove("dragging");
   if (d.ghost) d.ghost.remove();
   if (d.moved) {
     const to = sqFromPoint(e.clientX, e.clientY);
