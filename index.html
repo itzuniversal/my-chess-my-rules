@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
-<meta name="app-version" content="20261213225913">
+<meta name="app-version" content="20261213235602">
 <style>
   :root {
     color-scheme: dark;
@@ -279,6 +279,9 @@
   @keyframes wobble { 20% { transform: rotate(-14deg); } 45% { transform: rotate(11deg); } 70% { transform: rotate(-6deg); } 100% { transform: none; } }
   @keyframes shine { 30% { transform: scale(1.18); filter: drop-shadow(0 0 8px rgba(38,194,163,.9)) drop-shadow(0 3px 5px rgba(0,0,0,.22)); } 100% { transform: none; } }
   .fx { position: absolute; inset: 0; z-index: 9; pointer-events: none; }
+  .arrows { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 10; pointer-events: none; }
+  .arrows.show { animation: arrowsIn .35s ease-out; }
+  @keyframes arrowsIn { from { opacity: 0; } }
   .fx-box { position: absolute; width: 12.5%; height: 12.5%; display: grid; place-items: center; }
   .fx-box > .piece { position: absolute; inset: 0; width: 100%; height: 100%; }
   .flying { position: fixed; z-index: 80; pointer-events: none; }
@@ -452,6 +455,7 @@
   <div class="board" id="board">
     <div class="fx-under" id="fxUnder"></div>
     <div class="fx" id="fx"></div>
+    <svg class="arrows" id="arrows" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"></svg>
     <div class="overlay" id="promoOverlay"><div class="promo" id="promo"></div></div>
     <div class="overlay" id="endOverlay">
       <div class="modal">
@@ -1479,13 +1483,23 @@ function lowestAttacker(b, sq, by) {
 // Did this move leave the moved piece where the opponent can win it?
 function isSacrifice(s, m) {
   const piece = s.board[m.from], t = typeOf(piece), me = colorOf(piece), opp = other(me);
-  if (t === "p" || t === "k") return false;
   const after = applyMove(s, m).board;
-  const val = ATK_VAL[m.promo || t];
   const took = m.flag === "ep" ? 1 : s.board[m.to] ? ATK_VAL[typeOf(s.board[m.to])] : 0;
-  if (val - took < 2) return false;
-  if (!isAttacked(after, m.to, opp)) return false;
-  return !isAttacked(after, m.to, me) || lowestAttacker(after, m.to, opp) < val;
+  const enPrise = sq => {
+    const p = after[sq];
+    if (!p || colorOf(p) !== me || "pk".includes(typeOf(p))) return false;
+    const v = ATK_VAL[typeOf(p)];
+    if (!isAttacked(after, sq, opp)) return false;
+    return !isAttacked(after, sq, me) || lowestAttacker(after, sq, opp) < v;
+  };
+  // the piece that moved
+  if (t !== "p" && t !== "k" && ATK_VAL[m.promo || t] - took >= 2 && enPrise(m.to)) return true;
+  // or another piece this move leaves hanging
+  for (let sq = 0; sq < 64; sq++) {
+    if (sq === m.to || !enPrise(sq)) continue;
+    if (ATK_VAL[typeOf(after[sq])] - took >= 2) return true;
+  }
+  return false;
 }
 
 /* ---------- opening book ----------
@@ -1583,8 +1597,17 @@ function classifyMove(i) {
     if (theory) return "book";
   }
   const sac = isSacrifice(h.state, h.move);
-  if ((cls === "best" || cls === "excellent") && w1 >= 0.45 && w0 < 0.98 && sac) return "brilliant";
-  if (isBest && e0.cp2 != null && w0 - winFor(e0.cp2, mover) >= 0.15 && w1 >= 0.4) return "great";
+  // chess.com's rules. Brilliant: a good piece sacrifice that is the best or nearly best move,
+  // you're not in a bad position afterwards, and you weren't already completely winning without it.
+  const wAlt = e0.cp2 != null ? winFor(e0.cp2, mover) : null;   // the best alternative move
+  if ((cls === "best" || cls === "excellent") && sac && w1 >= 0.45 && wAlt != null && wAlt < 0.86) return "brilliant";
+  // Great: critical to the outcome. The only good move, or the move that punishes a mistake
+  // (losing -> equal, equal -> winning).
+  const prevLossG = i > 0 ? moveLoss(i - 1) : null;
+  if (isBest && wAlt != null && w1 >= 0.4) {
+    if (w0 - wAlt >= 0.15) return "great";
+    if (prevLossG != null && prevLossG >= 0.15 && w0 - wAlt >= 0.08) return "great";
+  }
   // Miss: the opponent just made a real mistake and this move gave most of that gift back
   // (a blunder stays a blunder)
   const prevLoss = i > 0 ? moveLoss(i - 1) : null;
@@ -1695,12 +1718,16 @@ const BOTS = [
     blurb: "Farms brilliants: always goes for the Alien Gambit with White and plays any sacrifice that still holds up.",
     disclaimer: "Fan-made bot. Not made, endorsed or affiliated with Witty Alien." },
   { id: "pip", name: "Pip", rating: 400, skill: 0, depth: 1, color: "#7fa650",
+    style: { depth: 5, lines: 8, temp: 320, blunder: .32 },
     blurb: "Just learned how the knight moves. Mostly." },
   { id: "marigold", name: "Marigold", rating: 900, skill: 3, depth: 3, color: "#d99a1e",
+    style: { depth: 6, lines: 7, temp: 180, blunder: .15 },
     blurb: "Loves bringing the queen out early." },
   { id: "thorn", name: "Thorn", rating: 1500, skill: 8, depth: 6, color: "#b4533c",
+    style: { depth: 9, lines: 6, temp: 70, blunder: .04 },
     blurb: "A solid club player who punishes loose pieces." },
   { id: "ironbark", name: "Ironbark", rating: 2100, skill: 15, depth: 10, color: "#5d6f8a",
+    style: { depth: 11, lines: 5, temp: 30, blunder: .012 },
     blurb: "Patient and sharp. Rarely blunders." },
   { id: "stockfish", name: "Stockfish", rating: 3000, skill: 20, movetime: 1500, color: "#2f6f8f",
     blurb: "Full strength. Good luck." },
@@ -1804,8 +1831,29 @@ async function chooseBotMove(bot) {
       return lines[0].m;
     }
   }
+  if (bot.style) return pickHumanMove(bot.style, key, moves);
   const res = await player.search({ moves: key, skill: bot.skill, depth: bot.depth, movetime: bot.movetime || 0, multipv: 1 });
   return (res && moves.find(m => uciOf(m) === res.best)) || moves[Math.floor(Math.random() * moves.length)];
+}
+
+// Plays like a person of that strength: Stockfish ranks the top few moves, then the bot picks
+// among them with a preference for better moves (temp = how much worse a move can be and still
+// get picked, in centipawns), and now and then just blunders with any legal move.
+async function pickHumanMove(style, key, moves) {
+  if (Math.random() < style.blunder) {
+    const notMate = moves.filter(m => { const n = applyMove(game.state, m); return legalMoves(n).length > 0; });
+    const pool = notMate.length ? notMate : moves;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+  const res = await player.search({ moves: key, depth: player.full ? style.depth : Math.min(style.depth, 8), multipv: Math.min(style.lines, moves.length), skill: 20 });
+  if (!res || !res.lines[1]) return moves[Math.floor(Math.random() * moves.length)];
+  const val = sc => sc.mate != null ? (sc.mate > 0 ? 100000 - sc.mate : -100000 - sc.mate) : sc.cp;
+  const cand = Object.values(res.lines).map(l => ({ m: moves.find(x => uciOf(x) === l.pv[0]), v: val(l.score) })).filter(x => x.m);
+  const best = Math.max(...cand.map(c => c.v));
+  const weights = cand.map(c => Math.exp(-Math.min(3000, best - c.v) / style.temp));
+  let r = Math.random() * weights.reduce((a, b) => a + b, 0);
+  for (let k = 0; k < cand.length; k++) { r -= weights[k]; if (r <= 0) return cand[k].m; }
+  return cand[0].m;
 }
 
 async function maybeBotMove() {
@@ -1886,6 +1934,7 @@ function startGame(bot, humanColor, matchBots) {
   game.reset(); selected = -1;
   hideBubble(); commented.clear(); shownBadgeKey = ""; toppleKey = -1; liftSq = -1;
   fxLayer().innerHTML = ""; $("fxUnder").innerHTML = ""; boardEl.classList.remove("shake");
+  clearArrows(); mateRantDone = false;
   render();
   dealIn();
   playSound("gameStart");
@@ -2120,6 +2169,9 @@ const DIALOGUE = {
       "Pressure. Pressure. Pressure.",
     ],
     rookSac: ["And he sacrifices... THE ROOK!!!!"],
+    queenSac: ["Oh oh oh he sacked the queen ah ah! He sacked the queen ah ah!"],
+    zeroElo: ["This is zero elo chess."],
+    mateEverywhere: ["It's over. You got mate, mate, mate, mate, mate, mate so many ways."],
     myBrilliant: ["Brilliant!!!"],
     capture: ["Free material, chat.", "I'll take that.", "I fit 6 bishops up my ass."],
     check: ["Check. Chat, see where this is going?", "Check!"],
@@ -2156,6 +2208,77 @@ function say(event, priority = 1, chance = 1, color = null) {
 }
 function hideBubble() { clearTimeout(bubbleTimer); $("bubble").classList.remove("show"); }
 
+/* ---------- mates on the board (for GothamChess's "mate everywhere") ---------- */
+// only moves that give check can mate, so test those first (cheap), then look for escapes
+const givesCheck = (s, m) => { const n = applyMove(s, m); return inCheck(n) ? n : null; };
+function matesInOne(s, firstOnly = false) {
+  const out = [];
+  for (const m of legalMoves(s)) {
+    const n = givesCheck(s, m);
+    if (n && !legalMoves(n).length) { out.push(m); if (firstOnly) break; }
+  }
+  return out;
+}
+// first moves of forced mates in 2 (starting with a check) for the side to move
+function matesInTwo(s, skip) {
+  const out = [];
+  for (const m of legalMoves(s)) {
+    if (skip.some(x => x.from === m.from && x.to === m.to)) continue;
+    const n = givesCheck(s, m);
+    if (!n) continue;
+    const replies = legalMoves(n);
+    if (!replies.length) continue;
+    if (replies.every(r => matesInOne(applyMove(n, r), true).length)) out.push(m);
+  }
+  return out;
+}
+let arrowsKey = "", mateRantDone = false;
+function checkMateEverywhere() {
+  const gotham = ["w", "b"].find(c => botFor(c) && botFor(c).id === "gothamchess");
+  if (!gotham || game.result || mateRantDone) return;
+  const s = game.state;
+  const mine1 = matesInOne(s);
+  const mine2 = mine1.length < 6 ? matesInTwo(s, mine1) : [];
+  // the other side's mates in 1, as if it were their move (not while someone is in check)
+  const theirs1 = inCheck(s) ? [] : matesInOne({ ...s, turn: other(s.turn), ep: -1 });
+  const total = mine1.length + mine2.length + theirs1.length;
+  if (total < 3) return;
+  mateRantDone = true;
+  say("mateEverywhere", 3, 1, gotham);
+  drawArrows([
+    ...mine1.map(m => ({ m, c: "rgba(255, 170, 0, .82)" })),
+    ...theirs1.map(m => ({ m, c: "rgba(255, 170, 0, .82)" })),
+    ...mine2.map(m => ({ m, c: "rgba(130, 200, 60, .8)" })),
+  ]);
+}
+
+// chess.com-style arrows (L-shaped for knight moves), on a layer above the pieces
+function drawArrows(list) {
+  const svg = $("arrows");
+  if (!svg) return;
+  const pt = sq => { const [x, y] = cellXY(sq); return [x + .5, y + .5]; };
+  let html = "";
+  for (const { m, c } of list) {
+    const [x1, y1] = pt(m.from), [x2, y2] = pt(m.to);
+    const dx = x2 - x1, dy = y2 - y1;
+    const knight = (Math.abs(dx) === 1 && Math.abs(dy) === 2) || (Math.abs(dx) === 2 && Math.abs(dy) === 1);
+    // knight arrows go along the long side first, then turn
+    const pts = knight ? (Math.abs(dy) > Math.abs(dx) ? [[x1, y1], [x1, y2], [x2, y2]] : [[x1, y1], [x2, y1], [x2, y2]]) : [[x1, y1], [x2, y2]];
+    const [ax, ay] = pts[pts.length - 2], [bx, by] = pts[pts.length - 1];
+    const len = Math.hypot(bx - ax, by - ay), ux = (bx - ax) / len, uy = (by - ay) / len;
+    const head = .42, w = .19, hw = .4;
+    const tip = [bx - ux * .08, by - uy * .08], base = [tip[0] - ux * head, tip[1] - uy * head];
+    const body = [...pts.slice(0, -1), base];
+    body[0] = [body[0][0] + (pts[1][0] - pts[0][0]) / Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]) * .2,
+               body[0][1] + (pts[1][1] - pts[0][1]) / Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]) * .2];
+    html += `<polyline points="${body.map(p => p.join(",")).join(" ")}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linejoin="miter" stroke-linecap="butt"/>`;
+    html += `<polygon points="${tip.join(",")} ${base[0] - uy * hw / 2},${base[1] + ux * hw / 2} ${base[0] + uy * hw / 2},${base[1] - ux * hw / 2}" fill="${c}"/>`;
+  }
+  svg.innerHTML = html;
+  svg.classList.remove("show"); void svg.getBoundingClientRect(); svg.classList.add("show");
+}
+function clearArrows() { const svg = $("arrows"); if (svg) svg.innerHTML = ""; }
+
 // When Stockfish finishes rating a move, the bot reacts to it.
 function commentOnRatings() {
   if (!isBotGame()) return;
@@ -2168,6 +2291,17 @@ function commentOnRatings() {
     commented.add(key);
     const mover = game.history[i].state.turn, opp = other(mover);
     const moverBot = botFor(mover), oppBot = botFor(opp);
+    const gotham = ["w", "b"].find(c => botFor(c) && botFor(c).id === "gothamchess");
+    if (gotham) {
+      // a brilliant queen sacrifice, by anyone
+      if (cls === "brilliant" && typeOf(game.history[i].state.board[game.history[i].move.from]) === "q") { say("queenSac", 3, 1, gotham); continue; }
+      // the opponent keeps blundering: zero elo chess
+      if (mover !== gotham && cls === "blunder") {
+        let blunders = 0;
+        for (let j = 0; j <= i; j++) if (game.history[j].state.turn === mover && classifyMove(j) === "blunder") blunders++;
+        if (blunders >= 2) { say("zeroElo", 2, 1, gotham); continue; }
+      }
+    }
     // the other side reacts to this move (in bot vs bot, the opposing bot)
     if (oppBot && !(moverBot && (cls === "brilliant" || cls === "great"))) {
       if (cls === "brilliant") say("userBrilliant", 2, 1, opp);
@@ -2393,6 +2527,7 @@ function commit(m, opts = {}) {
   const byBot = !!botFor(game.state.turn);
   // "self" = the side at the bottom of the board, "opponent" = the side at the top
   const mover = game.state.turn, isSelf = mover === (flipped ? "b" : "w");
+  clearArrows();
   const san = game.play(m);
   if (selPremove) selPremove = false;   // a waiting piece that was picked up is now simply selected
   else selected = -1;
@@ -2432,6 +2567,7 @@ function commit(m, opts = {}) {
     else if (captured) say("userCapture", 1, 0.3, oppColor);
   }
   if (game.result && game.result.winner && (!isBotGame() || spectating() || game.result.winner === mode.human)) setTimeout(confetti, 200);
+  setTimeout(checkMateEverywhere, 450);
   if (game.result) {
     if (san.includes("#")) { playSound("check"); playSound("gameEnd"); }   // checkmate = check + game end, played together
     else playSound(game.result.winner ? "gameEnd" : "gameDraw");
@@ -2606,6 +2742,7 @@ $("undoBtn").onclick = () => {
   $("endOverlay").classList.remove("show");
   premoves = []; selPremove = false;
   stopBot();
+  clearArrows();
   if (game.undo()) {
     selected = -1;
     if (spectating()) { mode.paused = true; renderMatchBar(); }   // match: step back one move and pause
@@ -2617,7 +2754,7 @@ $("undoBtn").onclick = () => {
   analyzeLoop();
   maybeBotMove();
 };
-$("flipBtn").onclick = () => { flipped = !flipped; render(); };
+$("flipBtn").onclick = () => { flipped = !flipped; clearArrows(); render(); };
 
 // ---------- staying up to date ----------
 // GitHub Pages lets browsers keep an old copy of the page for 10 minutes. publish.py stamps each upload
