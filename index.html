@@ -58,10 +58,15 @@
     position: relative;
     width: var(--board); height: var(--board);
     display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr);
-    border-radius: 4px; overflow: hidden;
+    border-radius: 4px;
     box-shadow: 0 6px 24px rgba(0,0,0,.4);
     touch-action: none;
   }
+  .board > .sq:nth-child(1) { border-top-left-radius: 4px; }
+  .board > .sq:nth-child(8) { border-top-right-radius: 4px; }
+  .board > .sq:nth-child(57) { border-bottom-left-radius: 4px; }
+  .board > .sq:nth-child(64) { border-bottom-right-radius: 4px; }
+  .board > .overlay { border-radius: 4px; }
   .sq { position: relative; display: grid; place-items: center; }
   .sq.l { background: var(--light); }
   .sq.d { background: var(--dark); }
@@ -91,6 +96,13 @@
     position: absolute; inset: 0; border-radius: 50%;
     border: calc(var(--board) / 100) solid rgba(0,0,0,.14); pointer-events: none;
   }
+  .board.fresh-sel .dot, .board.fresh-sel .ring { animation: dotIn .18s cubic-bezier(.2,1.3,.4,1) both; }
+  @keyframes dotIn { from { transform: scale(.2); opacity: 0; } }
+  .sq.check.pulse::before { animation: checkPulse .6s ease-out; }
+  @keyframes checkPulse { 0% { transform: scale(.4); opacity: 0; } 45% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); } }
+  /* your own pieces lift a little under the mouse */
+  .board img.piece { transition: transform .12s ease, filter .12s ease; }
+  .board .sq.mine:hover > img.piece:not(.hidden) { transform: scale(1.06); filter: drop-shadow(0 4px 4px rgba(0,0,0,.25)); }
 
   .piece {
     position: relative; z-index: 1;
@@ -225,10 +237,28 @@
   .badge { display: inline-block; flex: none; width: 20px; height: 20px; user-select: none; -webkit-user-drag: none; }
   .moves td .badge { vertical-align: -5px; margin-right: 5px; }
   .sq .badge {
-    position: absolute; z-index: 3; top: -2%; right: -2%;
-    width: 40%; height: 40%; pointer-events: none;
-    filter: drop-shadow(0 2px 3px rgba(0,0,0,.35));
+    position: absolute; z-index: 7; top: -13%; right: -13%;
+    width: 44%; height: 44%; pointer-events: none;
+    filter: drop-shadow(0 1px 1px rgba(0,0,0,.28)) drop-shadow(0 3px 5px rgba(0,0,0,.22));
   }
+  .sq .badge.pop.c-blunder, .sq .badge.pop.c-miss { animation: badgePop .38s cubic-bezier(.2,1.4,.4,1), wobble .5s .38s ease-in-out; }
+  .sq .badge.pop.c-brilliant, .sq .badge.pop.c-great { animation: badgePop .38s cubic-bezier(.2,1.4,.4,1), shine 1s .38s ease-out; }
+  @keyframes wobble { 20% { transform: rotate(-14deg); } 45% { transform: rotate(11deg); } 70% { transform: rotate(-6deg); } 100% { transform: none; } }
+  @keyframes shine { 30% { transform: scale(1.18); filter: drop-shadow(0 0 8px rgba(38,194,163,.9)) drop-shadow(0 3px 5px rgba(0,0,0,.22)); } 100% { transform: none; } }
+  .sparkle { position: absolute; z-index: 8; width: 9%; height: 9%; left: 45%; top: 45%; border-radius: 50%; pointer-events: none; }
+  .moves td.new { animation: cellIn .28s cubic-bezier(.2,1,.3,1); }
+  @keyframes cellIn { from { opacity: 0; transform: translateX(-8px); } }
+  .feedback.fresh > * { animation: cellIn .28s cubic-bezier(.2,1,.3,1) both; }
+  .feedback.fresh > .badge { animation: badgePop .38s cubic-bezier(.2,1.4,.4,1) both; }
+  .opening {
+    display: flex; align-items: center; gap: 8px; padding: 8px 16px; font-size: 13px;
+    color: var(--muted); border-bottom: 1px solid #3a3835; min-height: 36px;
+  }
+  .opening[hidden] { display: none; }
+  .opening b { color: var(--text); font-weight: 600; }
+  .opening .eco { font-variant-numeric: tabular-nums; color: #d5a47d; font-weight: 700; }
+  .opening img { width: 18px; height: 18px; }
+  .opening.fresh { animation: cellIn .3s cubic-bezier(.2,1,.3,1); }
   .feedback {
     display: flex; align-items: center; gap: 8px; padding: 10px 16px;
     font-size: 14px; border-bottom: 1px solid #3a3835; min-height: 42px;
@@ -244,6 +274,12 @@
     font: 800 calc(var(--s) * .44)/1 "Segoe UI", system-ui, sans-serif;
   }
   .bot-av.sonflower { background: radial-gradient(circle at 50% 50%, #4a2622 0%, #1d1b19 75%); }
+  .bot-av img.core {
+    width: 48%; height: 48%; background: none; box-shadow: none; border-radius: 0;
+    filter: drop-shadow(0 0 calc(var(--s) * .08) rgba(250, 65, 45, .85));
+    animation: corePulse 2.4s ease-in-out infinite;
+  }
+  @keyframes corePulse { 50% { transform: scale(1.08); } }
   .bot-av .core {
     width: 40%; height: 40%; border-radius: 50%; display: grid; place-items: center;
     background: #fa412d; color: #fff; font: 900 calc(var(--s) * .17)/1 "Segoe UI", system-ui, sans-serif;
@@ -261,7 +297,7 @@
   }
   .bot-av .arm img { filter: drop-shadow(0 0 calc(var(--s) * .03) rgba(255, 255, 255, .75)); }
   @keyframes orbit { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .bot-av .orbit, .bot-av .arm > * { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .bot-av .orbit, .bot-av .arm > *, .bot-av img.core { animation: none; } }
   .avatar.bot { background: none; }
   .pname .rating { color: var(--muted); font-weight: 400; }
 
@@ -350,6 +386,7 @@
 <div class="panel">
   <h1>My Chess <span>My Rules</span></h1>
   <div class="status" id="status"></div>
+  <div class="opening" id="opening" hidden></div>
   <div class="feedback" id="feedback"><span class="muted">Loading Stockfish…</span></div>
   <div class="moves" id="moves"><table><tbody id="moveBody"></tbody></table></div>
   <div class="controls">
@@ -580,7 +617,7 @@ function insufficientMaterial(b) {
   return false;
 }
 
-function toSAN(s, m, legal) {
+function toSAN(s, m, legal, bare) {
   const p = s.board[m.from], t = typeOf(p);
   let san;
   if (m.flag === "castleK") san = "O-O";
@@ -600,6 +637,7 @@ function toSAN(s, m, legal) {
       san = t.toUpperCase() + dis + (capture ? "x" : "") + sqName(m.to);
     }
   }
+  if (bare) return san;
   const n = applyMove(s, m);
   if (inCheck(n)) san += legalMoves(n).length ? "+" : "#";
   return san;
@@ -775,7 +813,12 @@ function render() {
     d.dataset.sq = sq;
     if (game.lastMove && (sq === game.lastMove.from || sq === game.lastMove.to)) d.classList.add("last");
     if (sq === selected) d.classList.add("sel");
-    if (sq === checkSq) d.classList.add("check");
+    if (sq === checkSq) {
+      d.classList.add("check");
+      if (checkPulseKey !== game.history.length) { checkPulseKey = game.history.length; d.classList.add("pulse"); }
+    }
+    const occupant = shown[sq];
+    if (occupant && !game.result && (!mode.bot || colorOf(occupant) === mode.human)) d.classList.add("mine");
     if (sq === hoverSq && drag) d.classList.add("hover");
     if (preSquares.has(sq)) d.classList.add("pre");
 
@@ -792,7 +835,10 @@ function render() {
     if (lastCls && !premoves.length && game.lastMove && sq === game.lastMove.to) {
       d.insertAdjacentHTML("beforeend", badgeHtml(lastCls));
       const k = game.history.length + "|" + sqName(sq) + "|" + lastCls;
-      if (k !== shownBadgeKey) { shownBadgeKey = k; d.lastElementChild.classList.add("pop"); }
+      if (k !== shownBadgeKey) {
+        shownBadgeKey = k; d.lastElementChild.classList.add("pop");
+        if (lastCls === "brilliant" || lastCls === "great") sparkle(d, CLASS_INFO[lastCls].color);
+      }
     }
     if (targets.some(m => m.to === sq)) {
       const mark = document.createElement("div");
@@ -802,6 +848,8 @@ function render() {
     frag.appendChild(d);
   }
   boardEl.insertBefore(frag, boardEl.firstChild);
+  boardEl.classList.toggle("fresh-sel", selected >= 0 && selected !== lastSelRendered);
+  lastSelRendered = selected;
   renderPlayers();
   renderStatus();
   renderMoves();
@@ -865,17 +913,21 @@ function renderStatus() {
   }
 }
 
+let listAnimatedPly = 0;
 function renderMoves() {
+  renderOpening();
   const body = $("moveBody");
   body.innerHTML = "";
   const h = game.history;
   for (let i = 0; i < h.length; i += 2) {
     const tr = document.createElement("tr");
-    const cell = (j) => `<td class="${j === h.length - 1 ? "cur" : ""}">${h[j] ? badgeHtml(classifyMove(j)) + h[j].san : ""}</td>`;
+    const cell = (j) => `<td class="${j === h.length - 1 ? "cur" : ""}${j === h.length - 1 && j >= listAnimatedPly ? " new" : ""}">${h[j] ? badgeHtml(classifyMove(j)) + h[j].san : ""}</td>`;
     tr.innerHTML = `<td class="num">${i / 2 + 1}.</td>${cell(i)}${cell(i + 1)}`;
     body.appendChild(tr);
   }
-  $("moves").scrollTop = $("moves").scrollHeight;
+  listAnimatedPly = h.length;
+  const box = $("moves");
+  box.scrollTo({ top: box.scrollHeight, behavior: reduceMotion() ? "auto" : "smooth" });
 }
 
 /* ---------- sound: original sounds synthesized with WebAudio (no audio files) ----------
@@ -1033,8 +1085,8 @@ function runPremove() {
     if (game.history.length !== ply || premoves[0] !== pm) return;   // something changed (undo, new game)
     premoves.shift();
     if (selPremove) { selected = -1; selPremove = false; }
-    commit(move);
-  }, 120);
+    commit(move, { instant: true });   // the piece is already drawn on its target square
+  }, 200);
 }
 
 /* ======================================================================
@@ -1283,7 +1335,7 @@ const CLASS_INFO = {
 };
 for (const cls in CLASS_INFO) new Image().src = `assets/icons/${cls}.png`;   // preload so badges never flash in
 const badgeHtml = cls => cls
-  ? `<img class="badge" src="assets/icons/${cls}.png" alt="${CLASS_INFO[cls].label}" title="${CLASS_INFO[cls].label}" draggable="false">`
+  ? `<img class="badge c-${cls}" src="assets/icons/${cls}.png" alt="${CLASS_INFO[cls].label}" title="${CLASS_INFO[cls].label}" draggable="false">`
   : "";
 
 const ATK_VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
@@ -1318,6 +1370,67 @@ function isSacrifice(s, m) {
   return !isAttacked(after, m.to, me) || lowestAttacker(after, m.to, opp) < val;
 }
 
+/* ---------- opening book ----------
+   The lichess opening list (public domain, ~3,900 named lines) is read into a set of book positions.
+   A move is "Book" when the position after it is in the book, every move before it was book too,
+   and Stockfish agrees it doesn't throw anything away. Positions are compared by placement + side to move,
+   so transpositions count. */
+const OPENINGS = { ready: false, book: new Set(), names: new Map() };
+const posKey = s => s.board.map(p => p || ".").join("") + s.turn;
+async function loadOpenings() {
+  let rows = [];
+  try {
+    const texts = await Promise.all("abcde".split("").map(f =>
+      fetch(`https://cdn.jsdelivr.net/gh/lichess-org/chess-openings@master/${f}.tsv`).then(r => r.ok ? r.text() : Promise.reject(r.status))));
+    for (const t of texts) for (const line of t.split("\n").slice(1)) {
+      const [eco, name, pgn] = line.split("\t");
+      if (eco && name && pgn) rows.push({ eco, name, pgn: pgn.trim() });
+    }
+  } catch (e) { return; }   // offline or blocked: fall back to the engine-only rule
+  rows.sort((a, b) => a.pgn.length - b.pgn.length);   // shorter lines first, so general names win ties
+  const cache = new Map([["", initialState()]]);
+  OPENINGS.book.add(posKey(initialState()));
+  for (let i = 0; i < rows.length; i++) {
+    const { eco, name, pgn } = rows[i];
+    const toks = pgn.split(/\s+/).filter(t => t && !/^\d+\.+$/.test(t)).map(t => t.replace(/[+#!?]/g, ""));
+    let s = cache.get(""), prefix = "", ok = true;
+    for (const tok of toks) {
+      prefix += " " + tok;
+      let next = cache.get(prefix);
+      if (!next) {
+        const legal = legalMoves(s);
+        const m = legal.find(m => toSAN(s, m, legal, true) === tok);
+        if (!m) { ok = false; break; }
+        next = applyMove(s, m);
+        cache.set(prefix, next);
+        OPENINGS.book.add(posKey(next));
+      }
+      s = next;
+    }
+    if (ok && !OPENINGS.names.has(posKey(s))) OPENINGS.names.set(posKey(s), { eco, name });
+    if (i % 150 === 149) await new Promise(r => setTimeout(r, 0));   // stay responsive while reading
+  }
+  OPENINGS.ready = true;
+  softRender();
+}
+// Is every position from move 1 up to `ply` a book position?
+function inBookThrough(ply) {
+  for (let k = 1; k <= ply; k++) if (!OPENINGS.book.has(posKey(stateAt(k)))) return false;
+  return true;
+}
+// The opening the current game is in: the last named position reached while still in book.
+function currentOpening() {
+  if (!OPENINGS.ready) return null;
+  let found = null;
+  for (let k = 1; k <= game.history.length; k++) {
+    const key = posKey(stateAt(k));
+    if (!OPENINGS.book.has(key)) break;
+    const n = OPENINGS.names.get(key);
+    if (n) found = n;
+  }
+  return found;
+}
+
 // How much of the mover's winning chance move i gave away (0..1), or null if not analysed yet.
 function moveLoss(i) {
   const h = game.history[i];
@@ -1342,8 +1455,11 @@ function classifyMove(i) {
     : loss <= 0.05 ? "good"
     : loss <= 0.10 ? "inaccuracy"
     : loss <= 0.20 ? "mistake" : "blunder";
-  // Book: reasonable opening moves while the game is still a normal opening (no big errors yet, roughly level)
-  if (i < 8 && loss <= 0.10 && Math.abs(e1.cp) < 150) {
+  if (OPENINGS.ready) {
+    // Book: known opening theory that Stockfish doesn't object to
+    if (loss <= 0.10 && inBookThrough(i + 1)) return "book";
+  } else if (i < 8 && loss <= 0.10 && Math.abs(e1.cp) < 150) {
+    // opening list unavailable: reasonable early moves while the game is still level
     let theory = true;
     for (let j = 0; j < i && theory; j++) { const l = moveLoss(j); theory = l != null && l <= 0.10; }
     if (theory) return "book";
@@ -1379,7 +1495,7 @@ function renderEvalBar() {
   if (e.over) label = e.cp === 0 ? "½-½" : e.cp > 0 ? "1-0" : "0-1";
   else if (Math.abs(e.cp) >= 90000) label = "M" + (100000 - Math.abs(e.cp));
   else label = (Math.abs(e.cp) / 100).toFixed(1);
-  num.textContent = label;
+  tweenEvalNumber(num, label);
   const whiteAtBottom = !flipped;
   num.className = "eval-num " + (whiteAhead ? "on-white " : "on-black ") +
     ((whiteAhead === whiteAtBottom) ? "at-bottom" : "at-top");
@@ -1402,7 +1518,42 @@ function renderFeedback() {
   const san = game.history[i].san;
   if (!cls) { el.innerHTML = `<span class="muted">Analysing ${san}…</span>${evalTxt}`; return; }
   const info = CLASS_INFO[cls];
+  const key = i + "|" + cls;
   el.innerHTML = `${badgeHtml(cls)}<span><b style="color:${info.color}">${san}</b> ${info.text}</span>${evalTxt}`;
+  if (key !== feedbackKey) { feedbackKey = key; el.classList.remove("fresh"); void el.offsetWidth; el.classList.add("fresh"); }
+}
+let feedbackKey = "";
+
+// Opening name under the status line
+let openingKey = "";
+function renderOpening() {
+  const el = $("opening");
+  if (!el) return;
+  const o = currentOpening();
+  if (!o) { el.hidden = true; openingKey = ""; return; }
+  el.hidden = false;
+  const key = o.eco + o.name;
+  if (key === openingKey) return;
+  openingKey = key;
+  el.innerHTML = `<img src="assets/icons/book.png" alt=""><span class="eco">${o.eco}</span><b></b>`;
+  el.querySelector("b").textContent = o.name;
+  el.classList.remove("fresh"); void el.offsetWidth; el.classList.add("fresh");
+}
+
+// The eval number rolls to its new value instead of jumping
+let evalShown = null, evalTweenRaf = 0;
+function tweenEvalNumber(el, label) {
+  const target = parseFloat(label);
+  cancelAnimationFrame(evalTweenRaf);
+  if (isNaN(target) || evalShown == null || reduceMotion() || label.includes("M") || label.includes("-")) {
+    el.textContent = label; evalShown = isNaN(target) ? null : target; return;
+  }
+  const from = evalShown, t0 = performance.now();
+  (function step(t) {
+    const k = Math.min(1, (t - t0) / 450), e = 1 - Math.pow(1 - k, 3);
+    el.textContent = (from + (target - from) * e).toFixed(1);
+    if (k < 1) evalTweenRaf = requestAnimationFrame(step); else { el.textContent = label; evalShown = target; }
+  })(t0);
 }
 
 /* ======================================================================
@@ -1434,7 +1585,7 @@ function botAvatar(bot, size) {
       ? `<img src="${pieceUrl(DEFAULT_PIECES, c + "q")}" alt="">`
       : `<span>${GLYPH.q}&#xFE0E;</span>`;
     const arms = ["w", "b", "w", "b"].map((c, k) => `<div class="arm" style="--a:${k * 90}deg">${q(c)}</div>`).join("");
-    return `<div class="bot-av sonflower" style="--s:${size}px"><div class="core">??</div><div class="orbit">${arms}</div></div>`;
+    return `<div class="bot-av sonflower" style="--s:${size}px"><img class="core" src="assets/icons/blunder.png" alt=""><div class="orbit">${arms}</div></div>`;
   }
   return `<div class="bot-av" style="--s:${size}px;--c:${bot.color}">${bot.name[0]}</div>`;
 }
@@ -1529,6 +1680,9 @@ const DIALOGUE = {
       "Fair warning: I'm on a 400-game losing streak and I'm proud of it.",
       "Hi! I'm Sonflower. I see the board differently. Upside down, mostly.",
       "Zach gave me homework: hang the queen by move ten. I'm ahead of schedule.",
+      "Have you seen my teacher Zach? I aspire to be as good as him.",
+      "I beat Stockfish at -1 Elo.",
+      "I've never lost a game I was trying to lose.",
       "Let's have a clean game. Clean of good moves.",
     ],
     move: [
@@ -1550,6 +1704,12 @@ const DIALOGUE = {
       "Development is overrated.",
       "I'm playing for the swindle. Against myself.",
       "Don't worry, it gets worse.",
+      "To confuse your enemy, you must confuse yourself.",
+      "My moves are great.",
+      "I beat Stockfish at -1 Elo. This is how.",
+      "Zach says I'm unpredictable. I don't know what he means, and neither does my bishop.",
+      "Every move I make is the best move. For you.",
+      "I'm not losing pieces. I'm donating them.",
     ],
     myBlunder: [
       "?? That's my favorite punctuation.",
@@ -1558,6 +1718,8 @@ const DIALOGUE = {
       "Worstfish says that's the worst move. Worstfish is never wrong.",
       "Zach is going to frame that one.",
       "Two question marks? I was going for three.",
+      "My moves are great.",
+      "To confuse your enemy, you must confuse yourself. It's working.",
     ],
     capture: [
       "Oops. I took something. That wasn't the plan.",
@@ -1728,7 +1890,8 @@ function commentOnRatings() {
    FEEL: piece slides, capture pops, deal-in, confetti
    ====================================================================== */
 const reduceMotion = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
-let dropInProgress = false;     // moves dropped by drag don't slide (like chess.com)
+let dropInProgress = false;
+let lastSelRendered = -1, checkPulseKey = -1;     // moves dropped by drag don't slide (like chess.com)
 let animUntil = 0;
 let shownBadgeKey = "";
 
@@ -1749,11 +1912,29 @@ function slidePiece(from, to, ms = 190) {
   const base = getComputedStyle(el).transform;
   const end = base === "none" ? "translate(0,0)" : base;
   el.style.zIndex = 6;
-  const a = el.animate(
-    [{ transform: `translate(${(fx - tx) * size}px, ${(fy - ty) * size}px) ${base === "none" ? "" : base}` }, { transform: end }],
-    { duration: ms, easing: "cubic-bezier(.22,.8,.3,1)" });
+  const a = el.animate([
+    { transform: `translate(${(fx - tx) * size}px, ${(fy - ty) * size}px) ${base === "none" ? "" : base}`, easing: "cubic-bezier(.22,.8,.3,1)" },
+    { transform: end, offset: .78, easing: "ease-out" },
+    { transform: `${end} scale(1.05)`, offset: .9 },
+    { transform: end },
+  ], { duration: ms + 50 });
   a.onfinish = a.oncancel = () => { el.style.zIndex = ""; };
   animUntil = Math.max(animUntil, performance.now() + ms + 20);
+}
+// a little burst of colored dots (brilliant / great moves, promotions)
+function sparkle(cell, color) {
+  if (reduceMotion()) return;
+  for (let k = 0; k < 10; k++) {
+    const s = document.createElement("div");
+    s.className = "sparkle";
+    s.style.background = k % 3 ? color : "#fff";
+    cell.appendChild(s);
+    const ang = (k / 10) * Math.PI * 2 + Math.random() * .4, dist = 120 + Math.random() * 90;
+    s.animate([
+      { transform: "translate(0,0) scale(1)", opacity: 1 },
+      { transform: `translate(${Math.cos(ang) * dist}%, ${Math.sin(ang) * dist}%) scale(.2)`, opacity: 0 },
+    ], { duration: 520 + Math.random() * 200, easing: "cubic-bezier(.2,.8,.3,1)" }).onfinish = () => s.remove();
+  }
 }
 function captureEffect(piece, sq) {
   const cell = sqCell(sq);
@@ -1816,11 +1997,11 @@ function attemptMove(from, to) {
   return true;
 }
 
-function commit(m) {
+function commit(m, opts = {}) {
   const captured = game.state.board[m.to] || m.flag === "ep";
   const capSq = m.flag === "ep" ? m.to + (game.state.turn === "w" ? 8 : -8) : m.to;
   const capPiece = game.state.board[capSq] && capSq !== m.from ? game.state.board[capSq] : null;
-  const animate = !dropInProgress;
+  const animate = !dropInProgress && !opts.instant;
   const byBot = !!(mode.bot && game.state.turn !== mode.human);
   // "self" = the side at the bottom of the board, "opponent" = the side at the top
   const mover = game.state.turn, isSelf = mover === (flipped ? "b" : "w");
@@ -1829,6 +2010,7 @@ function commit(m) {
   else selected = -1;
   render();
   if (capPiece) captureEffect(capPiece, capSq);
+  if (m.promo) { const c = sqCell(m.to); if (c) sparkle(c, "#f7c631"); }
   if (animate) slidePiece(m.from, m.to);
   if (m.flag === "castleK") slidePiece(m.to + 1, m.to - 1);
   if (m.flag === "castleQ") slidePiece(m.to - 2, m.to + 1);
@@ -2008,6 +2190,7 @@ preloadPieces();
 game.reset();
 render();
 startEngines();
+loadOpenings();
 window.MCMR = { game, legalMoves, applyMove, initialState, toSAN, render, BOTS, startGame, evalCache, classifyMove };
 </script>
 </body>
