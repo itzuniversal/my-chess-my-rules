@@ -1,0 +1,1953 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>My Chess My Rules</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #302e2b;
+    --panel: #262522;
+    --panel-2: #1f1e1b;
+    --text: #e8e6e3;
+    --muted: #9b9893;
+    --light: #ebecd0;
+    --dark: #739552;
+    --accent: #81b64c;
+    --board: min(82vh, calc(100vw - 412px), 680px);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+    padding-block: 16px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    user-select: none;
+  }
+  @media (max-width: 760px) {
+    :root { --board: min(calc(94vw - 32px), 70vh); }
+    body { flex-direction: column; justify-content: flex-start; }
+  }
+
+  .board-col { display: flex; flex-direction: column; gap: 6px; }
+  .player {
+    display: flex; align-items: center; gap: 10px;
+    height: 40px; width: var(--board);
+  }
+  .avatar {
+    width: 34px; height: 34px; border-radius: 4px;
+    display: grid; place-items: center; font-size: 24px; line-height: 1;
+  }
+  .avatar.w { background: #f0f0f0; color: #333; }
+  .avatar.b { background: #3a3835; color: #ddd; }
+  .pname { font-weight: 600; font-size: 14px; }
+  .captured { font-size: 16px; color: var(--muted); letter-spacing: -2px; }
+  .adv { font-size: 12px; color: var(--muted); margin-left: 4px; letter-spacing: 0; }
+  .turn-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); margin-left: auto; visibility: hidden; }
+  .player.active .turn-dot { visibility: visible; }
+
+  .board {
+    position: relative;
+    width: var(--board); height: var(--board);
+    display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr);
+    border-radius: 4px; overflow: hidden;
+    box-shadow: 0 6px 24px rgba(0,0,0,.4);
+    touch-action: none;
+  }
+  .sq { position: relative; display: grid; place-items: center; }
+  .sq.l { background: var(--light); }
+  .sq.d { background: var(--dark); }
+  .sq.last.l, .sq.sel.l { background: #f5f682; }
+  .sq.last.d, .sq.sel.d { background: #b9ca43; }
+  .sq.check::before {
+    content: ""; position: absolute; inset: 0;
+    background: radial-gradient(circle, rgba(255,0,0,.9) 0%, rgba(231,0,0,.6) 35%, rgba(169,0,0,0) 75%);
+  }
+  .sq.hover { box-shadow: inset 0 0 0 4px rgba(255,255,255,.65); }
+  /* queued premoves: red from/to squares, drawn over any board theme */
+  .sq.pre::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: rgba(244, 42, 50, .55);
+  }
+  .sq.pre.hover::after { box-shadow: inset 0 0 0 4px rgba(255,255,255,.65); }
+  .coord { position: absolute; font-size: calc(var(--board) / 48); font-weight: 700; pointer-events: none; }
+  .coord.rank { top: 3%; left: 5%; }
+  .coord.file { bottom: 2%; right: 6%; }
+  .sq.l .coord { color: var(--dark); }
+  .sq.d .coord { color: var(--light); }
+  .dot {
+    position: absolute; width: 33%; height: 33%; border-radius: 50%;
+    background: rgba(0,0,0,.14); pointer-events: none;
+  }
+  .ring {
+    position: absolute; inset: 0; border-radius: 50%;
+    border: calc(var(--board) / 100) solid rgba(0,0,0,.14); pointer-events: none;
+  }
+
+  .piece {
+    position: relative; z-index: 1;
+    font-size: calc(var(--board) / 8 * 0.78);
+    line-height: 1;
+    font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", serif;
+    cursor: grab;
+    transform: translateY(-3%);
+  }
+  .piece.w { color: #fff; text-shadow: 0 0 1px #000, 0 0 1px #000, 0 0 1px #000, 0 2px 2px rgba(0,0,0,.35); -webkit-text-stroke: 1px #2a2a2a; }
+  .piece.b { color: #1d1d1d; text-shadow: 0 2px 2px rgba(0,0,0,.3); -webkit-text-stroke: 1px #000; }
+  .piece.hidden { opacity: 0; }
+  .ghost { position: fixed; pointer-events: none; z-index: 50; transform: translate(-50%, -55%); cursor: grabbing; }
+
+  /* ---- image themes (boards + piece sets from ./assets) ---- */
+  .board { background-size: 100% 100%; }
+  .board.themed .sq.l, .board.themed .sq.d { background: transparent; }
+  .board.themed .sq.last, .board.themed .sq.sel { background: rgba(255, 255, 51, .42); }
+  .board.themed .sq.l .coord { color: var(--coord-l, var(--dark)); }
+  .board.themed .sq.d .coord { color: var(--coord-d, var(--light)); }
+  img.piece { width: 100%; height: 100%; transform: none; -webkit-user-drag: none; display: block; }
+  img.piece.ghost { width: calc(var(--board) / 8); height: calc(var(--board) / 8); transform: translate(-50%, -50%); }
+  .avatar img.piece { width: 30px; height: 30px; }
+  .captured img.piece { display: inline-block; width: 20px; height: 20px; margin-right: -7px; vertical-align: middle; }
+
+  .theme-modal {
+    position: fixed; inset: 0; z-index: 60; display: none;
+    align-items: center; justify-content: center; background: rgba(0,0,0,.55);
+  }
+  .theme-modal.show { display: flex; }
+  .theme-box {
+    background: var(--panel); border-radius: 10px; width: min(760px, 94vw); max-height: 88vh;
+    display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 10px 40px rgba(0,0,0,.6);
+  }
+  .theme-head { display: flex; align-items: center; padding: 14px 18px; background: var(--panel-2); }
+  .theme-head h2 { margin: 0; font-size: 18px; flex: 1; }
+  .theme-head button { flex: none; padding: 8px 14px; }
+  .theme-body { overflow-y: auto; padding: 6px 18px 18px; }
+  .theme-body h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 16px 0 10px; }
+  /* one rank of real squares: the board image is tiled at 8 squares wide so the checker pattern lines up */
+  .theme-preview {
+    display: flex; width: fit-content; max-width: 100%; overflow: hidden; margin: 12px auto 0; border-radius: 6px;
+    --cell: min(52px, calc((94vw - 40px) / 12));
+    background-size: calc(var(--cell) * 8) calc(var(--cell) * 8); background-repeat: repeat;
+  }
+  .theme-preview img { width: var(--cell); height: var(--cell); flex: none; }
+  .theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 10px; }
+  .theme-opt {
+    display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 6px;
+    border-radius: 8px; cursor: pointer; background: #2f2d2a; border: 2px solid transparent;
+    font-size: 12px; color: var(--muted); text-align: center;
+  }
+  .theme-opt:hover { background: #3a3835; color: var(--text); }
+  .theme-opt.on { border-color: var(--accent); color: var(--text); }
+  .theme-opt .thumb { width: 100%; aspect-ratio: 1; border-radius: 4px; object-fit: cover; }
+  .theme-opt .pair { display: flex; width: 100%; aspect-ratio: 2 / 1; }
+  .theme-opt .pair img { width: 50%; }
+
+  .panel {
+    width: 320px; height: calc(var(--board) + 92px);
+    background: var(--panel); border-radius: 8px;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  @media (max-width: 760px) { .panel { width: var(--board); height: 320px; } }
+  .panel h1 {
+    margin: 0; padding: 16px; font-size: 20px; text-align: center;
+    background: var(--panel-2); letter-spacing: .5px;
+  }
+  .panel h1 span { color: var(--accent); }
+  .status {
+    padding: 12px 16px; font-size: 15px; font-weight: 600; text-align: center;
+    border-bottom: 1px solid #3a3835; min-height: 46px;
+  }
+  .status.alert { color: #ff6b5b; }
+  .moves { flex: 1; overflow-y: auto; font-size: 14px; }
+  .moves table { width: 100%; border-collapse: collapse; }
+  .moves td { padding: 5px 10px; }
+  .moves tr:nth-child(odd) { background: #2b2926; }
+  .moves td.num { color: var(--muted); width: 44px; }
+  .moves td.cur { background: #4b4847; border-radius: 3px; font-weight: 700; }
+  .controls { display: flex; gap: 8px; padding: 12px; background: var(--panel-2); }
+  button {
+    flex: 1; border: 0; border-radius: 6px; padding: 11px 6px; white-space: nowrap;
+    font: 600 14px inherit; font-family: inherit; cursor: pointer;
+    background: #3d3b38; color: var(--text);
+  }
+  button:hover { background: #4a4845; }
+  button.primary { background: var(--accent); color: #fff; box-shadow: 0 3px 0 #45753c; }
+  button.primary:hover { background: #95c95f; }
+
+  .overlay {
+    position: absolute; inset: 0; z-index: 40;
+    display: none; align-items: center; justify-content: center;
+    background: rgba(0,0,0,.45);
+  }
+  .overlay.show { display: flex; }
+  .modal {
+    background: var(--panel); border-radius: 10px; padding: 22px 26px; text-align: center;
+    min-width: 60%; box-shadow: 0 10px 40px rgba(0,0,0,.6);
+  }
+  .modal h2 { margin: 0 0 4px; font-size: 26px; }
+  .modal p { margin: 0 0 18px; color: var(--muted); }
+  .promo { display: flex; gap: 6px; background: #fff; padding: 6px; border-radius: 8px; }
+  .promo div {
+    width: calc(var(--board) / 8); height: calc(var(--board) / 8);
+    display: grid; place-items: center; border-radius: 6px; cursor: pointer; background: #eee;
+  }
+  .promo div:hover { background: #cfe8b0; }
+  .promo .piece { cursor: pointer; }
+
+  /* ---- eval bar (left of the board) ---- */
+  .board-row { display: flex; gap: 8px; }
+  .player { margin-left: 32px; }
+  .evalbar {
+    position: relative; flex: none; width: 24px; height: var(--board);
+    background: #403d39; border-radius: 3px; overflow: hidden;
+  }
+  .eval-fill {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 50%;
+    background: #fff; transition: height .6s cubic-bezier(.2,.8,.2,1);
+  }
+  .evalbar.flip .eval-fill { bottom: auto; top: 0; }
+  .eval-num {
+    position: absolute; left: 0; right: 0; text-align: center; z-index: 1;
+    font-size: 10px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.3px;
+  }
+  .eval-num.at-bottom { bottom: 5px; } .eval-num.at-top { top: 5px; }
+  .eval-num.on-white { color: #403d39; } .eval-num.on-black { color: #fff; }
+  .evalbar.off { opacity: .35; }
+
+  /* ---- move classification badges ---- */
+  .badge {
+    display: inline-grid; place-items: center; flex: none;
+    width: 18px; height: 18px; border-radius: 50%;
+    background: var(--bc); color: #fff;
+    font: 900 10px/1 "Segoe UI", system-ui, sans-serif; letter-spacing: -.6px;
+    box-shadow: 0 1px 2px rgba(0,0,0,.35);
+  }
+  .moves td .badge { vertical-align: -4px; margin-right: 5px; }
+  .sq .badge {
+    position: absolute; z-index: 3; top: 2%; right: 2%;
+    width: 36%; height: 36%; font-size: calc(var(--board) / 42);
+    box-shadow: 0 2px 5px rgba(0,0,0,.45); pointer-events: none;
+  }
+  .feedback {
+    display: flex; align-items: center; gap: 8px; padding: 10px 16px;
+    font-size: 14px; border-bottom: 1px solid #3a3835; min-height: 42px;
+  }
+  .feedback .fb-eval { margin-left: auto; color: var(--muted); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .feedback .muted { color: var(--muted); }
+
+  /* ---- bots ---- */
+  .bot-av {
+    --s: 56px; position: relative; flex: none; width: var(--s); height: var(--s);
+    border-radius: calc(var(--s) * .16); display: grid; place-items: center;
+    background: var(--c, #555); color: #fff;
+    font: 800 calc(var(--s) * .44)/1 "Segoe UI", system-ui, sans-serif;
+  }
+  .bot-av.sonflower { background: radial-gradient(circle at 50% 50%, #4a2622 0%, #1d1b19 75%); }
+  .bot-av .core {
+    width: 40%; height: 40%; border-radius: 50%; display: grid; place-items: center;
+    background: #fa412d; color: #fff; font: 900 calc(var(--s) * .17)/1 "Segoe UI", system-ui, sans-serif;
+    letter-spacing: -.05em; box-shadow: 0 0 calc(var(--s) * .14) rgba(250, 65, 45, .75);
+  }
+  .bot-av .orbit { position: absolute; inset: 0; animation: orbit 7s linear infinite; }
+  .bot-av .arm {
+    position: absolute; left: 50%; top: 50%; width: 30%; height: 30%; margin: -15% 0 0 -15%;
+    transform: rotate(var(--a)) translateY(calc(var(--s) * -.35)) rotate(calc(-1 * var(--a)));
+  }
+  .bot-av .arm > * {
+    display: grid; place-items: center; width: 100%; height: 100%;
+    font-size: calc(var(--s) * .26); line-height: 1; color: #fff;
+    animation: orbit 7s linear infinite reverse;
+  }
+  .bot-av .arm img { filter: drop-shadow(0 0 calc(var(--s) * .03) rgba(255, 255, 255, .75)); }
+  @keyframes orbit { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .bot-av .orbit, .bot-av .arm > * { animation: none; } }
+  .avatar.bot { background: none; }
+  .pname .rating { color: var(--muted); font-weight: 400; }
+
+  .bot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; }
+  .bot-grid .theme-opt { padding: 10px 6px; }
+  .bot-grid .theme-opt b { color: var(--text); font-size: 13px; }
+  .bot-detail {
+    display: flex; gap: 14px; align-items: center; margin-top: 14px;
+    padding: 12px 14px; background: #2f2d2a; border-radius: 8px;
+  }
+  .bot-detail h4 { margin: 0 0 4px; font-size: 18px; }
+  .bot-detail p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
+  .seg { display: flex; gap: 8px; }
+  .seg button.on { background: var(--accent); color: #fff; }
+  .play-foot { display: flex; gap: 8px; padding: 12px 18px; background: var(--panel-2); }
+  .engine-note { font-size: 12px; color: var(--muted); margin: 10px 0 0; }
+
+  /* ---- bot speech bubble ---- */
+  .board-col { position: relative; }
+  .bubble {
+    position: absolute; left: 38px; top: 44px; z-index: 30; max-width: min(300px, 70%);
+    background: #fff; color: #262421; font-size: 14px; font-weight: 600; line-height: 1.35;
+    padding: 9px 13px; border-radius: 12px; box-shadow: 0 8px 22px rgba(0,0,0,.4);
+    opacity: 0; transform: translateY(-8px) scale(.94); transform-origin: 20px 0;
+    transition: opacity .18s ease, transform .22s cubic-bezier(.2,.9,.3,1.3);
+    pointer-events: none;
+  }
+  .bubble.show { opacity: 1; transform: none; }
+  .bubble::before {
+    content: ""; position: absolute; left: 16px; top: -7px;
+    border: 7px solid transparent; border-top: 0; border-bottom-color: #fff;
+  }
+
+  /* ---- feel: drag, captures, badges, modals, buttons ---- */
+  img.piece.ghost, .piece.ghost { filter: drop-shadow(0 10px 12px rgba(0,0,0,.35)); }
+  img.piece.ghost { transform: translate(-50%, -50%) scale(1.08); }
+  .piece.cap-fade { position: absolute; inset: 0; z-index: 0; pointer-events: none; animation: capFade .24s ease-out forwards; }
+  @keyframes capFade { to { opacity: 0; transform: scale(.75); } }
+  .cap-burst {
+    position: absolute; inset: 12%; border-radius: 50%; z-index: 4; pointer-events: none;
+    border: calc(var(--board) / 160) solid rgba(255,255,255,.85);
+    animation: burst .32s ease-out forwards;
+  }
+  @keyframes burst { from { transform: scale(.35); opacity: .9; } to { transform: scale(1.35); opacity: 0; } }
+  .sq .badge.pop { animation: badgePop .38s cubic-bezier(.2,1.4,.4,1); }
+  @keyframes badgePop { from { transform: scale(0) rotate(-30deg); } to { transform: none; } }
+  .overlay.show .modal { animation: modalIn .3s cubic-bezier(.2,1.1,.3,1); }
+  @keyframes modalIn { from { opacity: 0; transform: translateY(14px) scale(.94); } }
+  .theme-modal.show .theme-box { animation: modalIn .25s cubic-bezier(.2,1.1,.3,1); }
+  button { transition: background .15s, transform .08s, box-shadow .08s; }
+  button:active { transform: translateY(2px); }
+  button.primary:active { box-shadow: 0 1px 0 #45753c; }
+  .confetti { position: fixed; inset: 0; z-index: 70; pointer-events: none; }
+  @media (prefers-reduced-motion: reduce) {
+    .bubble, .sq .badge.pop, .overlay.show .modal, .theme-modal.show .theme-box, .cap-burst { animation: none; transition: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="board-col">
+  <div class="player" id="topPlayer"></div>
+  <div class="bubble" id="bubble"></div>
+  <div class="board-row">
+  <div class="evalbar" id="evalBar" title="Stockfish evaluation">
+    <div class="eval-fill" id="evalFill"></div>
+    <span class="eval-num" id="evalNum"></span>
+  </div>
+  <div class="board" id="board">
+    <div class="overlay" id="promoOverlay"><div class="promo" id="promo"></div></div>
+    <div class="overlay" id="endOverlay">
+      <div class="modal">
+        <h2 id="endTitle"></h2>
+        <p id="endReason"></p>
+        <div class="controls" style="background:none;padding:0">
+          <button class="primary" id="endNew">New Game</button>
+          <button id="endClose">View Board</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  </div>
+  <div class="player" id="bottomPlayer"></div>
+</div>
+
+<div class="panel">
+  <h1>My Chess <span>My Rules</span></h1>
+  <div class="status" id="status"></div>
+  <div class="feedback" id="feedback"><span class="muted">Loading Stockfish…</span></div>
+  <div class="moves" id="moves"><table><tbody id="moveBody"></tbody></table></div>
+  <div class="controls">
+    <button id="undoBtn" title="Take back (Ctrl+Z)">↶ Undo</button>
+    <button id="flipBtn" title="Flip board (F)">⇅ Flip</button>
+    <button id="themeBtn" title="Change board and pieces (T)">Theme</button>
+    <button class="primary" id="newBtn">New Game</button>
+  </div>
+</div>
+
+<div class="theme-modal" id="themeModal">
+  <div class="theme-box">
+    <div class="theme-head"><h2>Board &amp; Pieces</h2><button class="primary" id="themeDone">Done</button></div>
+    <div class="theme-body">
+      <div class="theme-preview" id="themePreview"></div>
+      <h3>Pieces</h3>
+      <div class="theme-grid" id="pieceGrid"></div>
+      <h3>Board</h3>
+      <div class="theme-grid" id="boardGrid"></div>
+    </div>
+  </div>
+</div>
+
+<div class="theme-modal" id="playModal">
+  <div class="theme-box">
+    <div class="theme-head"><h2>New Game</h2><button id="playClose" title="Close">✕</button></div>
+    <div class="theme-body">
+      <h3>Play a bot</h3>
+      <div class="bot-grid" id="botGrid"></div>
+      <div class="bot-detail" id="botDetail"></div>
+      <h3>I play as</h3>
+      <div class="seg" id="colorSeg">
+        <button data-c="w">White</button><button data-c="r">Random</button><button data-c="b">Black</button>
+      </div>
+      <p class="engine-note" id="engineNote"></p>
+    </div>
+    <div class="play-foot">
+      <button id="friendBtn">Play a Friend</button>
+      <button class="primary" id="playBtn">Play</button>
+    </div>
+  </div>
+</div>
+
+<!-- Lists the boards/pieces in ./assets. If it's missing, the game falls back to plain colors + text pieces. -->
+<!-- config.js says where the Stockfish server is. Without it the game uses Stockfish in the browser. -->
+<script src="config.js"></script>
+<script src="assets/themes.js"></script>
+<script src="assets/pieces.js"></script>
+<script>
+/* ======================================================================
+   ENGINE — pure rules, no DOM.
+   Board: 64-length array, index 0 = a8, 63 = h1. Pieces are strings like
+   "wp", "bk" (color + type). Types: p n b r q k.
+   ====================================================================== */
+const FILES = "abcdefgh";
+const sqName = i => FILES[i & 7] + (8 - (i >> 3));
+const colorOf = p => p && p[0];
+const typeOf = p => p && p[1];
+const other = c => (c === "w" ? "b" : "w");
+const onBoard = (r, f) => r >= 0 && r < 8 && f >= 0 && f < 8;
+
+const KNIGHT = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+const KING   = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+const ROOK_D = [[-1,0],[1,0],[0,-1],[0,1]];
+const BISH_D = [[-1,-1],[-1,1],[1,-1],[1,1]];
+
+function initialState() {
+  const b = Array(64).fill(null);
+  const back = "rnbqkbnr";
+  for (let f = 0; f < 8; f++) {
+    b[f] = "b" + back[f]; b[8 + f] = "bp";
+    b[48 + f] = "wp";     b[56 + f] = "w" + back[f];
+  }
+  return { board: b, turn: "w", castle: { wK: true, wQ: true, bK: true, bQ: true }, ep: -1, half: 0, full: 1 };
+}
+
+// Is square `sq` attacked by any piece of color `by`?
+function isAttacked(b, sq, by) {
+  const r = sq >> 3, f = sq & 7;
+  // pawns: a white pawn attacks upward (towards row 0), so it sits one row below
+  const pr = by === "w" ? r + 1 : r - 1;
+  for (const df of [-1, 1]) {
+    if (onBoard(pr, f + df) && b[pr * 8 + f + df] === by + "p") return true;
+  }
+  for (const [dr, df] of KNIGHT) {
+    if (onBoard(r + dr, f + df) && b[(r + dr) * 8 + f + df] === by + "n") return true;
+  }
+  for (const [dr, df] of KING) {
+    if (onBoard(r + dr, f + df) && b[(r + dr) * 8 + f + df] === by + "k") return true;
+  }
+  const ray = (dirs, types) => {
+    for (const [dr, df] of dirs) {
+      let rr = r + dr, ff = f + df;
+      while (onBoard(rr, ff)) {
+        const p = b[rr * 8 + ff];
+        if (p) {
+          if (colorOf(p) === by && types.includes(typeOf(p))) return true;
+          break;
+        }
+        rr += dr; ff += df;
+      }
+    }
+    return false;
+  };
+  return ray(ROOK_D, "rq") || ray(BISH_D, "bq");
+}
+
+const kingSquare = (b, c) => b.indexOf(c + "k");
+const inCheck = s => isAttacked(s.board, kingSquare(s.board, s.turn), other(s.turn));
+
+function pseudoMoves(s) {
+  const b = s.board, me = s.turn, them = other(me), out = [];
+  const add = (from, to, flag) => {
+    const promoRow = me === "w" ? 0 : 7;
+    if (typeOf(b[from]) === "p" && (to >> 3) === promoRow) {
+      for (const pr of "qrbn") out.push({ from, to, promo: pr, flag });
+    } else out.push({ from, to, flag });
+  };
+  for (let sq = 0; sq < 64; sq++) {
+    const p = b[sq];
+    if (!p || colorOf(p) !== me) continue;
+    const r = sq >> 3, f = sq & 7, t = typeOf(p);
+
+    if (t === "p") {
+      const dir = me === "w" ? -1 : 1, startRow = me === "w" ? 6 : 1;
+      const one = (r + dir) * 8 + f;
+      if (onBoard(r + dir, f) && !b[one]) {
+        add(sq, one);
+        const two = (r + 2 * dir) * 8 + f;
+        if (r === startRow && !b[two]) add(sq, two, "double");
+      }
+      for (const df of [-1, 1]) {
+        if (!onBoard(r + dir, f + df)) continue;
+        const to = (r + dir) * 8 + f + df;
+        if (b[to] && colorOf(b[to]) === them) add(sq, to);
+        else if (to === s.ep) add(sq, to, "ep");
+      }
+    } else if (t === "n" || t === "k") {
+      for (const [dr, df] of (t === "n" ? KNIGHT : KING)) {
+        if (!onBoard(r + dr, f + df)) continue;
+        const to = (r + dr) * 8 + f + df;
+        if (!b[to] || colorOf(b[to]) === them) add(sq, to);
+      }
+      if (t === "k") {
+        const home = me === "w" ? 60 : 4;
+        if (sq === home && !isAttacked(b, home, them)) {
+          if (s.castle[me + "K"] && !b[home + 1] && !b[home + 2] && b[home + 3] === me + "r" &&
+              !isAttacked(b, home + 1, them) && !isAttacked(b, home + 2, them))
+            add(sq, home + 2, "castleK");
+          if (s.castle[me + "Q"] && !b[home - 1] && !b[home - 2] && !b[home - 3] && b[home - 4] === me + "r" &&
+              !isAttacked(b, home - 1, them) && !isAttacked(b, home - 2, them))
+            add(sq, home - 2, "castleQ");
+        }
+      }
+    } else {
+      const dirs = t === "r" ? ROOK_D : t === "b" ? BISH_D : ROOK_D.concat(BISH_D);
+      for (const [dr, df] of dirs) {
+        let rr = r + dr, ff = f + df;
+        while (onBoard(rr, ff)) {
+          const to = rr * 8 + ff;
+          if (b[to]) { if (colorOf(b[to]) === them) add(sq, to); break; }
+          add(sq, to);
+          rr += dr; ff += df;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function applyMove(s, m) {
+  const b = s.board.slice();
+  const piece = b[m.from], me = s.turn;
+  let captured = b[m.to];
+  b[m.to] = m.promo ? me + m.promo : piece;
+  b[m.from] = null;
+  if (m.flag === "ep") {
+    const capSq = m.to + (me === "w" ? 8 : -8);
+    captured = b[capSq]; b[capSq] = null;
+  }
+  if (m.flag === "castleK") { b[m.to - 1] = b[m.to + 1]; b[m.to + 1] = null; }
+  if (m.flag === "castleQ") { b[m.to + 1] = b[m.to - 2]; b[m.to - 2] = null; }
+
+  const castle = { ...s.castle };
+  if (typeOf(piece) === "k") { castle[me + "K"] = false; castle[me + "Q"] = false; }
+  for (const sq of [m.from, m.to]) {
+    if (sq === 63) castle.wK = false;
+    if (sq === 56) castle.wQ = false;
+    if (sq === 7)  castle.bK = false;
+    if (sq === 0)  castle.bQ = false;
+  }
+  return {
+    board: b,
+    turn: other(me),
+    castle,
+    ep: m.flag === "double" ? (m.from + m.to) / 2 : -1,
+    half: typeOf(piece) === "p" || captured ? 0 : s.half + 1,
+    full: me === "b" ? s.full + 1 : s.full,
+    captured,
+  };
+}
+
+function legalMoves(s) {
+  return pseudoMoves(s).filter(m => {
+    const n = applyMove(s, m);
+    return !isAttacked(n.board, kingSquare(n.board, s.turn), n.turn);
+  });
+}
+
+// Key used for threefold repetition. En passant only counts if a capture is actually possible.
+function positionKey(s) {
+  let ep = "-";
+  if (s.ep >= 0 && legalMoves(s).some(m => m.flag === "ep")) ep = s.ep;
+  const c = s.castle;
+  return s.board.map(p => p || ".").join("") + s.turn + (c.wK ? "K" : "") + (c.wQ ? "Q" : "") + (c.bK ? "k" : "") + (c.bQ ? "q" : "") + ep;
+}
+
+function insufficientMaterial(b) {
+  const pieces = [];
+  for (let i = 0; i < 64; i++) if (b[i] && typeOf(b[i]) !== "k") pieces.push([b[i], i]);
+  if (pieces.some(([p]) => "prq".includes(typeOf(p)))) return false;
+  if (pieces.length <= 1) return true; // K v K, K+minor v K
+  // only bishops, all on same square color
+  if (pieces.every(([p]) => typeOf(p) === "b")) {
+    const shade = i => ((i >> 3) + (i & 7)) % 2;
+    return pieces.every(([, i]) => shade(i) === shade(pieces[0][1]));
+  }
+  return false;
+}
+
+function toSAN(s, m, legal) {
+  const p = s.board[m.from], t = typeOf(p);
+  let san;
+  if (m.flag === "castleK") san = "O-O";
+  else if (m.flag === "castleQ") san = "O-O-O";
+  else {
+    const capture = !!s.board[m.to] || m.flag === "ep";
+    if (t === "p") {
+      san = (capture ? FILES[m.from & 7] + "x" : "") + sqName(m.to) + (m.promo ? "=" + m.promo.toUpperCase() : "");
+    } else {
+      const rivals = legal.filter(o => o.to === m.to && o.from !== m.from && s.board[o.from] === p);
+      let dis = "";
+      if (rivals.length) {
+        if (!rivals.some(o => (o.from & 7) === (m.from & 7))) dis = FILES[m.from & 7];
+        else if (!rivals.some(o => (o.from >> 3) === (m.from >> 3))) dis = String(8 - (m.from >> 3));
+        else dis = sqName(m.from);
+      }
+      san = t.toUpperCase() + dis + (capture ? "x" : "") + sqName(m.to);
+    }
+  }
+  const n = applyMove(s, m);
+  if (inCheck(n)) san += legalMoves(n).length ? "+" : "#";
+  return san;
+}
+
+/* ======================================================================
+   GAME — state, history, result detection.
+   ====================================================================== */
+const game = {
+  reset() {
+    this.state = initialState();
+    this.history = [];         // [{ state, move, san }] — state BEFORE the move
+    this.reps = new Map([[positionKey(this.state), 1]]);
+    this.lastMove = null;
+    this.result = null;
+    this.legal = legalMoves(this.state);
+  },
+  play(m) {
+    const san = toSAN(this.state, m, this.legal);
+    this.history.push({ state: this.state, move: m, san, reps: new Map(this.reps) });
+    this.state = applyMove(this.state, m);
+    this.lastMove = m;
+    const key = positionKey(this.state);
+    this.reps.set(key, (this.reps.get(key) || 0) + 1);
+    this.legal = legalMoves(this.state);
+    this.result = this.checkResult(key);
+    return san;
+  },
+  undo() {
+    const h = this.history.pop();
+    if (!h) return false;
+    this.state = h.state;
+    this.reps = h.reps;
+    const prev = this.history[this.history.length - 1];
+    this.lastMove = prev ? prev.move : null;
+    this.legal = legalMoves(this.state);
+    this.result = null;
+    return true;
+  },
+  checkResult(key) {
+    const s = this.state;
+    if (!this.legal.length) {
+      if (inCheck(s)) {
+        const winner = other(s.turn) === "w" ? "White" : "Black";
+        return { title: `${winner} Wins`, reason: "by checkmate", winner: other(s.turn) };
+      }
+      return { title: "Draw", reason: "by stalemate" };
+    }
+    if (insufficientMaterial(s.board)) return { title: "Draw", reason: "by insufficient material" };
+    if (this.reps.get(key) >= 3) return { title: "Draw", reason: "by threefold repetition" };
+    if (s.half >= 100) return { title: "Draw", reason: "by the 50-move rule" };
+    return null;
+  },
+};
+
+/* ======================================================================
+   UI
+   ====================================================================== */
+const GLYPH = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
+const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+const $ = id => document.getElementById(id);
+const boardEl = $("board");
+
+let flipped = false;
+let selected = -1;
+let drag = null;   // { from, ghost, startX, startY, moved, wasSelected }
+let hoverSq = -1;
+let selPremove = false;   // true when the selected piece belongs to the side that is waiting (premove)
+
+/* ---------- themes ---------- */
+const THEMES = window.THEMES || { boards: [], pieces: [] };
+const theme = { board: null, pieces: null };
+const DEFAULT_BOARD = "9rdwe", DEFAULT_PIECES = "ejgfv";
+const prettyName = s => (s === DEFAULT_BOARD || s === DEFAULT_PIECES)
+  ? "Default"
+  : s.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+const defaultFirst = (list, def) => list.includes(def) ? [def, ...list.filter(x => x !== def)] : list;
+const boardUrl = b => `assets/boards/${b}.png`;
+// Piece images come packed in assets/pieces.js (see build_assets.py); fall back to the loose PNGs.
+const pieceUrl = (set, p) => (window.PIECE_IMAGES && PIECE_IMAGES[set] && PIECE_IMAGES[set][p]) || `assets/pieces/${set}/${p}.png`;
+
+function loadTheme() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem("mcmr-theme-v2") || "{}"); } catch (e) {}
+  const pick = (list, want, fallback) =>
+    list.includes(want) ? want : list.includes(fallback) ? fallback : list[0] || null;
+  theme.board = pick(THEMES.boards, saved.board, DEFAULT_BOARD);
+  theme.pieces = pick(THEMES.pieces, saved.pieces, DEFAULT_PIECES);
+}
+function saveTheme() {
+  try { localStorage.setItem("mcmr-theme-v2", JSON.stringify(theme)); } catch (e) {}
+}
+function applyBoardTheme() {
+  boardEl.classList.toggle("themed", !!theme.board);
+  boardEl.style.backgroundImage = theme.board ? `url("${boardUrl(theme.board)}")` : "";
+  if (!theme.board) return;
+  // Sample the board's own light/dark square colors so the a–h / 1–8 labels match it.
+  const img = new Image();
+  img.onload = () => {
+    try {
+      const c = document.createElement("canvas");
+      c.width = c.height = 8;
+      const ctx = c.getContext("2d");
+      ctx.drawImage(img, 0, 0, 8, 8);
+      const px = (x, y) => { const d = ctx.getImageData(x, y, 1, 1).data; return `rgb(${d[0]},${d[1]},${d[2]})`; };
+      boardEl.style.setProperty("--coord-l", px(1, 0)); // dark square color, drawn on light squares
+      boardEl.style.setProperty("--coord-d", px(0, 0)); // light square color, drawn on dark squares
+    } catch (e) {}
+  };
+  img.src = boardUrl(theme.board);
+}
+function preloadPieces() {
+  if (!theme.pieces) return;
+  for (const c of "wb") for (const t of "pnbrqk") new Image().src = pieceUrl(theme.pieces, c + t);
+}
+
+function renderThemePicker() {
+  const preview = $("themePreview");
+  preview.style.backgroundImage = theme.board ? `url("${boardUrl(theme.board)}")` : "";
+  preview.innerHTML = "";
+  for (const p of ["wk", "wq", "wr", "wb", "wn", "wp", "bp", "bn", "bb", "br", "bq", "bk"]) preview.appendChild(pieceEl(p));
+
+  const pg = $("pieceGrid");
+  pg.innerHTML = "";
+  for (const set of defaultFirst(THEMES.pieces, DEFAULT_PIECES)) {
+    const opt = document.createElement("div");
+    opt.className = "theme-opt" + (set === theme.pieces ? " on" : "");
+    opt.innerHTML = `<div class="pair"><img loading="lazy" src="${pieceUrl(set, "wn")}" alt=""><img loading="lazy" src="${pieceUrl(set, "bq")}" alt=""></div>${prettyName(set)}`;
+    opt.onclick = () => { theme.pieces = set; saveTheme(); preloadPieces(); renderThemePicker(); render(); };
+    pg.appendChild(opt);
+  }
+  const bg = $("boardGrid");
+  bg.innerHTML = "";
+  for (const b of defaultFirst(THEMES.boards, DEFAULT_BOARD)) {
+    const opt = document.createElement("div");
+    opt.className = "theme-opt" + (b === theme.board ? " on" : "");
+    opt.innerHTML = `<img class="thumb" loading="lazy" src="${boardUrl(b)}" alt="">${prettyName(b)}`;
+    opt.onclick = () => { theme.board = b; saveTheme(); applyBoardTheme(); renderThemePicker(); };
+    bg.appendChild(opt);
+  }
+}
+
+function pieceEl(p) {
+  if (theme.pieces) {
+    const img = new Image();
+    img.className = "piece img " + colorOf(p);
+    img.src = pieceUrl(theme.pieces, p);
+    img.alt = (colorOf(p) === "w" ? "White " : "Black ") + { k: "king", q: "queen", r: "rook", b: "bishop", n: "knight", p: "pawn" }[typeOf(p)];
+    img.draggable = false;
+    return img;
+  }
+  const el = document.createElement("span");
+  el.className = "piece " + colorOf(p);
+  el.textContent = GLYPH[typeOf(p)] + "︎";
+  return el;
+}
+
+function render() {
+  const s = game.state;
+  boardEl.querySelectorAll(".sq").forEach(n => n.remove());
+  const targets = selected >= 0 && !selPremove ? game.legal.filter(m => m.from === selected) : [];
+  const shown = premoves.length ? premoveBoard() : s.board;
+  const preSquares = new Set(premoves.flatMap(pm => [pm.from, pm.to]));
+  const checkSq = inCheck(s) ? kingSquare(s.board, s.turn) : -1;
+  const lastCls = game.history.length ? classifyMove(game.history.length - 1) : null;
+  const frag = document.createDocumentFragment();
+
+  for (let v = 0; v < 64; v++) {
+    const sq = flipped ? 63 - v : v;
+    const r = sq >> 3, f = sq & 7;
+    const d = document.createElement("div");
+    d.className = "sq " + ((r + f) % 2 ? "d" : "l");
+    d.dataset.sq = sq;
+    if (game.lastMove && (sq === game.lastMove.from || sq === game.lastMove.to)) d.classList.add("last");
+    if (sq === selected) d.classList.add("sel");
+    if (sq === checkSq) d.classList.add("check");
+    if (sq === hoverSq && drag) d.classList.add("hover");
+    if (preSquares.has(sq)) d.classList.add("pre");
+
+    const vr = v >> 3, vf = v & 7;
+    if (vf === 0) { const c = document.createElement("span"); c.className = "coord rank"; c.textContent = 8 - r; d.appendChild(c); }
+    if (vr === 7) { const c = document.createElement("span"); c.className = "coord file"; c.textContent = FILES[f]; d.appendChild(c); }
+
+    const p = shown[sq];
+    if (p) {
+      const pe = pieceEl(p);
+      if (drag && drag.moved && drag.from === sq) pe.classList.add("hidden");
+      d.appendChild(pe);
+    }
+    if (lastCls && !premoves.length && game.lastMove && sq === game.lastMove.to) {
+      d.insertAdjacentHTML("beforeend", badgeHtml(lastCls));
+      const k = game.history.length + "|" + sqName(sq) + "|" + lastCls;
+      if (k !== shownBadgeKey) { shownBadgeKey = k; d.lastElementChild.classList.add("pop"); }
+    }
+    if (targets.some(m => m.to === sq)) {
+      const mark = document.createElement("div");
+      mark.className = p || targets.find(m => m.to === sq).flag === "ep" ? "ring" : "dot";
+      d.appendChild(mark);
+    }
+    frag.appendChild(d);
+  }
+  boardEl.insertBefore(frag, boardEl.firstChild);
+  renderPlayers();
+  renderStatus();
+  renderMoves();
+  renderEvalBar();
+  renderFeedback();
+}
+
+function renderPlayers() {
+  const s = game.state;
+  const counts = { w: {}, b: {} };
+  let material = { w: 0, b: 0 };
+  for (const p of s.board) if (p) {
+    counts[colorOf(p)][typeOf(p)] = (counts[colorOf(p)][typeOf(p)] || 0) + 1;
+    material[colorOf(p)] += VAL[typeOf(p)];
+  }
+  const start = { p: 8, n: 2, b: 2, r: 2, q: 1 };
+  const capturedBy = c => {   // pieces of the opponent that `c` has taken
+    const opp = other(c);
+    let str = "";
+    for (const t of "qrbnp") {
+      const missing = Math.max(0, start[t] - (counts[opp][t] || 0));
+      for (let i = 0; i < missing; i++) str += theme.pieces ? pieceEl(opp + t).outerHTML : GLYPH[t];
+    }
+    return str;
+  };
+  const fill = (el, c) => {
+    const diff = material[c] - material[other(c)];
+    const bot = botFor(c);
+    el.className = "player" + (s.turn === c && !game.result ? " active" : "");
+    const key = c + "|" + (bot ? bot.id : "") + "|" + theme.pieces;
+    if (el.dataset.key !== key) {
+      el.dataset.key = key;
+      const av = bot ? botAvatar(bot, 34) : (theme.pieces ? pieceEl(c + "k").outerHTML : GLYPH.k + "&#xFE0E;");
+      el.innerHTML = `<div class="avatar ${c}${bot ? " bot" : ""}">${av}</div>
+        <div><div class="pname"></div><div class="captured"></div></div>
+        <div class="turn-dot"></div>`;
+    }
+    el.querySelector(".pname").innerHTML = bot
+      ? `${bot.name} <span class="rating">(${bot.rating})</span>`
+      : mode.bot ? "You" : (c === "w" ? "White" : "Black");
+    el.querySelector(".captured").innerHTML = `${capturedBy(c)}<span class="adv">${diff > 0 ? "+" + diff : ""}</span>`;
+  };
+  fill($("topPlayer"), flipped ? "w" : "b");
+  fill($("bottomPlayer"), flipped ? "b" : "w");
+}
+
+function renderStatus() {
+  const el = $("status");
+  const s = game.state;
+  el.classList.remove("alert");
+  if (game.result) {
+    el.textContent = `${game.result.title} — ${game.result.reason}`;
+    el.classList.add("alert");
+  } else if (inCheck(s)) {
+    el.textContent = `${s.turn === "w" ? "White" : "Black"} is in check!`;
+    el.classList.add("alert");
+  } else if (mode.bot) {
+    el.textContent = s.turn === mode.human ? "Your move" : `${mode.bot.name} is thinking…`;
+  } else {
+    el.textContent = `${s.turn === "w" ? "White" : "Black"} to move`;
+  }
+}
+
+function renderMoves() {
+  const body = $("moveBody");
+  body.innerHTML = "";
+  const h = game.history;
+  for (let i = 0; i < h.length; i += 2) {
+    const tr = document.createElement("tr");
+    const cell = (j) => `<td class="${j === h.length - 1 ? "cur" : ""}">${h[j] ? badgeHtml(classifyMove(j)) + h[j].san : ""}</td>`;
+    tr.innerHTML = `<td class="num">${i / 2 + 1}.</td>${cell(i)}${cell(i + 1)}`;
+    body.appendChild(tr);
+  }
+  $("moves").scrollTop = $("moves").scrollHeight;
+}
+
+/* ---------- sound: original sounds synthesized with WebAudio (no audio files) ----------
+   One sound per event: gameStart, gameEnd, capture, castle, premove, moveSelf,
+   moveOpponent, check, promote, notify, illegal, tenSeconds. */
+let actx, noiseBuf;
+function ctx() {
+  if (!actx) {
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    noiseBuf = actx.createBuffer(1, actx.sampleRate * 0.25, actx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  if (actx.state === "suspended") actx.resume();
+  return actx;
+}
+// A wooden "thock": filtered noise click plus a short low body tone.
+function thock(t, { pitch = 1, vol = 0.5, bright = 1 } = {}) {
+  const a = ctx();
+  const n = a.createBufferSource(); n.buffer = noiseBuf;
+  const bp = a.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 1800 * pitch * bright; bp.Q.value = 1.2;
+  const ng = a.createGain();
+  ng.gain.setValueAtTime(vol, t); ng.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+  n.connect(bp).connect(ng).connect(a.destination);
+  n.start(t); n.stop(t + 0.06);
+  const o = a.createOscillator(); o.type = "sine";
+  o.frequency.setValueAtTime(260 * pitch, t); o.frequency.exponentialRampToValueAtTime(140 * pitch, t + 0.08);
+  const og = a.createGain();
+  og.gain.setValueAtTime(vol * 0.9, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+  o.connect(og).connect(a.destination);
+  o.start(t); o.stop(t + 0.11);
+}
+// A soft bell tone.
+function tone(t, freq, { dur = 0.35, vol = 0.18, type = "sine" } = {}) {
+  const a = ctx();
+  const o = a.createOscillator(); o.type = type; o.frequency.value = freq;
+  const g = a.createGain();
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(a.destination);
+  o.start(t); o.stop(t + dur + 0.02);
+}
+const SOUNDS = {
+  moveSelf:     t => thock(t),
+  moveOpponent: t => thock(t, { pitch: 0.85, vol: 0.45 }),
+  capture:      t => { thock(t, { pitch: 1.1, vol: 0.7, bright: 1.6 }); thock(t + 0.035, { pitch: 0.8, vol: 0.4 }); },
+  castle:       t => { thock(t); thock(t + 0.09, { pitch: 0.9 }); },
+  check:        t => { thock(t, { vol: 0.55 }); tone(t + 0.01, 880, { dur: 0.25, vol: 0.12, type: "triangle" }); },
+  promote:      t => { thock(t); tone(t + 0.03, 660, { dur: 0.2 }); tone(t + 0.12, 990, { dur: 0.35 }); },
+  premove:      t => thock(t, { pitch: 1.4, vol: 0.25, bright: 1.3 }),
+  gameStart:    t => { tone(t, 523, { dur: 0.3 }); tone(t + 0.1, 659, { dur: 0.3 }); tone(t + 0.2, 784, { dur: 0.5 }); },
+  gameEnd:      t => { tone(t, 784, { dur: 0.35 }); tone(t + 0.14, 622, { dur: 0.35 }); tone(t + 0.28, 523, { dur: 0.7 }); },
+  notify:       t => tone(t, 988, { dur: 0.4, vol: 0.14 }),
+  illegal:      t => { tone(t, 140, { dur: 0.16, vol: 0.12, type: "square" }); tone(t + 0.08, 120, { dur: 0.16, vol: 0.1, type: "square" }); },
+  tenSeconds:   t => { for (let i = 0; i < 3; i++) tone(t + i * 0.12, 1320, { dur: 0.08, vol: 0.1, type: "triangle" }); },
+};
+// Your sound files (assets/sounds/*.mp3). Any event without a file uses the synthesized sound above.
+const SOUND_FILES = {
+  moveSelf: "move-self", moveOpponent: "move-opponent", capture: "capture", castle: "castle",
+  check: "move-check", promote: "promote", premove: "premove", gameStart: "game-start",
+  gameEnd: "game-end", gameDraw: "game-draw", notify: "notify", illegal: "illegal", tenSeconds: "tenseconds",
+};
+const audioCache = {};
+function audioFor(name) {
+  if (!SOUND_FILES[name]) return null;
+  if (!audioCache[name]) {
+    audioCache[name] = new Audio(`assets/sounds/${SOUND_FILES[name]}.mp3`);
+    audioCache[name].preload = "auto";
+    audioCache[name].addEventListener("error", () => { audioCache[name].failed = true; });
+  }
+  return audioCache[name].failed ? null : audioCache[name];
+}
+Object.keys(SOUND_FILES).forEach(audioFor);   // start loading them right away
+
+function playSound(name, delay = 0) {
+  const a = audioFor(name);
+  if (a) {
+    const go = () => { const c = a.cloneNode(); c.play().catch(() => {}); };  // clone so quick repeats overlap
+    delay ? setTimeout(go, delay * 1000) : go();
+    return;
+  }
+  try { (SOUNDS[name] || SOUNDS.gameEnd)(ctx().currentTime + 0.005 + delay); } catch (e) {}
+}
+
+/* ---------- premoves ----------
+   While one side is thinking, the other side can queue moves (like chess.com).
+   They show as red squares, play automatically when it's their turn, and are
+   all cancelled if one turns out to be illegal. Right-click or Esc cancels them. */
+let premoves = [];   // [{ from, to }], in order, for the side that is waiting
+
+// The board as it will look once the queued premoves have been played.
+function premoveBoard() {
+  const b = game.state.board.slice();
+  for (const pm of premoves) {
+    const p = b[pm.from];
+    if (!p) continue;
+    const lastRow = (pm.to >> 3) === 0 || (pm.to >> 3) === 7;
+    b[pm.to] = typeOf(p) === "p" && lastRow ? colorOf(p) + "q" : p;   // premoves auto-promote to a queen
+    b[pm.from] = null;
+    if (typeOf(p) === "k" && Math.abs((pm.to & 7) - (pm.from & 7)) === 2) {   // castling: bring the rook along
+      const row = pm.from & ~7, kingSide = (pm.to & 7) > (pm.from & 7);
+      const rf = row + (kingSide ? 7 : 0), rt = row + (kingSide ? 5 : 3);
+      if (b[rf]) { b[rt] = b[rf]; b[rf] = null; }
+    }
+  }
+  return b;
+}
+
+// Squares a piece could reach by its movement pattern alone. Blockers are ignored,
+// since the position will change before the premove is played.
+function premoveTargets(b, from) {
+  const p = b[from];
+  if (!p) return [];
+  const c = colorOf(p), t = typeOf(p), r = from >> 3, f = from & 7, out = [];
+  const push = (rr, ff) => { if (onBoard(rr, ff)) out.push(rr * 8 + ff); };
+  if (t === "p") {
+    const dir = c === "w" ? -1 : 1;
+    push(r + dir, f); push(r + dir, f - 1); push(r + dir, f + 1);
+    if (r === (c === "w" ? 6 : 1)) push(r + 2 * dir, f);
+  } else if (t === "n" || t === "k") {
+    for (const [dr, df] of (t === "n" ? KNIGHT : KING)) push(r + dr, f + df);
+    if (t === "k" && from === (c === "w" ? 60 : 4)) { push(r, f + 2); push(r, f - 2); }
+  } else {
+    const dirs = t === "r" ? ROOK_D : t === "b" ? BISH_D : ROOK_D.concat(BISH_D);
+    for (const [dr, df] of dirs) for (let i = 1; onBoard(r + dr * i, f + df * i); i++) push(r + dr * i, f + df * i);
+  }
+  return out.filter(sq => !b[sq] || colorOf(b[sq]) !== c);
+}
+
+function queuePremove(from, to) {
+  premoves.push({ from, to });
+  selected = -1; selPremove = false;
+  playSound("premove");
+  render();
+}
+
+function cancelPremoves() {
+  if (!premoves.length && !selPremove) return;
+  premoves = [];
+  if (selPremove) { selected = -1; selPremove = false; }
+  render();
+}
+
+// Called after every move: if the side now to move has a premove queued, play it.
+function runPremove() {
+  if (!premoves.length || game.result) return;
+  const pm = premoves[0];
+  const owner = colorOf(game.state.board[pm.from]);
+  if (owner && owner !== game.state.turn) return;   // still the other side's turn: keep waiting
+  const move = owner === game.state.turn &&
+    game.legal.filter(m => m.from === pm.from && m.to === pm.to).sort((a, b) => (b.promo === "q") - (a.promo === "q"))[0];
+  if (!move) { premoves = []; render(); return; }   // illegal now: drop every premove
+  const ply = game.history.length;
+  setTimeout(() => {
+    if (game.history.length !== ply || premoves[0] !== pm) return;   // something changed (undo, new game)
+    premoves.shift();
+    if (selPremove) { selected = -1; selPremove = false; }
+    commit(move);
+  }, 120);
+}
+
+/* ======================================================================
+   STOCKFISH — runs in a Web Worker, loaded from the jsDelivr CDN.
+   Two engines: one analyses every position (eval bar + move labels),
+   one plays for the bots.
+   ====================================================================== */
+// Stockfish 19 (NNUE "lite" net), compiled to plain JavaScript so it runs anywhere without extra files.
+const SF_URL = "https://unpkg.com/stockfish@19.0.2/bin/stockfish-19-asm.js";
+const uciOf = m => sqName(m.from) + sqName(m.to) + (m.promo || "");
+
+class Engine {
+  constructor() {
+    this.failed = false; this.ready = false;
+    this.listeners = new Set();
+    this.queue = Promise.resolve();
+    try {
+      const blob = new Blob([`importScripts(${JSON.stringify(SF_URL)});`], { type: "text/javascript" });
+      this.w = new Worker(URL.createObjectURL(blob));
+    } catch (e) { this.fail(); return; }
+    this.w.onmessage = e => {
+      const line = String(e.data);
+      if (line === "uciok") { this.ready = true; onEngineStatus(); }
+      for (const l of [...this.listeners]) l(line);
+    };
+    this.w.onerror = () => this.fail();
+    this.send("uci");
+    setTimeout(() => { if (!this.ready) this.fail(); }, 20000);
+  }
+  fail() {
+    if (this.failed) return;
+    this.failed = true;
+    for (const l of [...this.listeners]) l("bestmove (none)");
+    onEngineStatus();
+  }
+  send(cmd) { if (this.w && !this.failed) this.w.postMessage(cmd); }
+  stop() { this.send("stop"); }
+  // One search: { moves, multipv, depth, movetime, skill }.
+  // Resolves { best, lines: { 1: { score, pv }, 2: ... } }; score is from the side to move.
+  search({ moves = "", multipv = 1, depth = 12, movetime = 0, skill = 20 }) {
+    const setup = [`setoption name Skill Level value ${skill}`, `position startpos${moves ? " moves " + moves : ""}`];
+    const go = movetime ? `go movetime ${movetime}` : `go depth ${depth}`;
+    const job = this.queue.then(() => new Promise(resolve => {
+      if (this.failed) return resolve(null);
+      const lines = {};
+      const onLine = line => {
+        if (line.startsWith("info") && line.includes(" pv ") && !line.includes("bound")) {
+          const k = +(line.match(/ multipv (\d+)/) || [0, 1])[1];
+          const sc = line.match(/ score (cp|mate) (-?\d+)/);
+          if (sc) lines[k] = { score: { [sc[1]]: +sc[2] }, pv: line.split(" pv ")[1].split(" ") };
+        } else if (line.startsWith("bestmove")) {
+          this.listeners.delete(onLine);
+          resolve(this.failed ? null : { best: line.split(" ")[1], lines });
+        }
+      };
+      this.listeners.add(onLine);
+      this.send(`setoption name MultiPV value ${multipv}`);
+      for (const c of setup) this.send(c);
+      this.send(go);
+    }));
+    this.queue = job.catch(() => {});
+    return job;
+  }
+}
+// Real Stockfish on a server (see server/). Same search() as the browser engine.
+class RemoteEngine {
+  constructor(url) {
+    this.url = url.replace(/\/+$/, "");
+    this.remote = true; this.failed = false; this.ready = false; this.name = "Stockfish";
+    this.controller = null;
+    // a sleeping free server can take up to a minute to wake up
+    const t = setTimeout(() => this.fail(), 75000);
+    fetch(this.url + "/health", { cache: "no-store" })
+      .then(r => r.ok ? r.json() : Promise.reject(r.status))
+      .then(j => { clearTimeout(t); if (this.failed) return; this.name = j.engine || "Stockfish"; this.ready = true; onEngineStatus(); })
+      .catch(() => { clearTimeout(t); this.fail(); });
+  }
+  fail() {
+    if (this.failed) return;
+    this.failed = true;
+    useBrowserEngines();
+  }
+  stop() { if (this.controller) this.controller.abort(); }
+  async search({ moves = "", multipv = 1, depth = 12, movetime = 0, skill = 20 }) {
+    if (this.failed) return null;
+    const controller = this.controller = new AbortController();
+    try {
+      const body = { moves, multipv, skill };
+      if (movetime) body.movetime = movetime; else body.depth = depth;
+      let r;
+      for (let tries = 0; tries < 3; tries++) {
+        r = await fetch(this.url + "/search", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body), signal: controller.signal,
+        });
+        if (r.status !== 429 && r.status !== 503) break;
+        await new Promise(res => setTimeout(res, 800 * (tries + 1)));   // server busy: wait and retry
+      }
+      if (!r.ok) throw new Error("server " + r.status);
+      const j = await r.json();
+      const lines = {};
+      for (const l of j.lines || []) lines[l.multipv] = { score: l.score, pv: l.pv };
+      return { best: j.best, lines };
+    } catch (e) {
+      if (e.name === "AbortError") return null;
+      this.fail();                       // server gone: carry on with the browser engine
+      return null;
+    }
+  }
+}
+
+const SERVER_URL = ((window.MCMR_CONFIG || {}).engineServer || "").trim();
+let engineFallback = false;
+function useBrowserEngines() {
+  if (engineFallback) return;
+  engineFallback = true;
+  analyst = new Engine();
+  player = new Engine();
+  onEngineStatus();
+}
+const engineLabel = () => !analyst ? "Stockfish"
+  : analyst.remote ? `${analyst.name} on the server`
+  : `Stockfish 19 Lite in your browser${engineFallback && SERVER_URL ? " (server unreachable)" : ""}`;
+
+// side-to-move score -> a single number from White's point of view (mates = ±100000)
+function whiteCp(score, turn) {
+  const sign = turn === "w" ? 1 : -1;
+  if (score.mate != null) return sign * (score.mate > 0 ? 100000 - score.mate : -100000 - score.mate);
+  return sign * score.cp;
+}
+const winChance = cp => Math.abs(cp) >= 90000 ? (cp > 0 ? 1 : 0) : 1 / (1 + Math.exp(-0.00368208 * cp));
+const winFor = (cp, color) => color === "w" ? winChance(cp) : 1 - winChance(cp);
+
+let analyst = null, player = null;
+function startEngines() {
+  if (SERVER_URL) { analyst = new RemoteEngine(SERVER_URL); player = new RemoteEngine(SERVER_URL); onEngineStatus(); }
+  else useBrowserEngines();
+}
+function enginesOk() { return analyst && !analyst.failed; }
+function onEngineStatus() {
+  renderFeedback(); renderEvalBar();
+  const note = $("engineNote");
+  if (note) note.textContent = player && player.failed
+    ? "Stockfish couldn't load (no internet?). Bots will play random moves and the eval is off."
+    : "Engine: " + engineLabel();
+  const bar = $("evalBar");
+  if (bar) bar.title = engineLabel();
+  if (analyst && analyst.ready) analyzeLoop();
+}
+
+/* ---------- live analysis ---------- */
+const ANALYSIS_DEPTH = 14;          // browser engine
+const REMOTE_ANALYSIS_DEPTH = 18;   // server engine (full strength)
+const evalCache = new Map();   // "e2e4 e7e5 ..." -> { cp, best, cp2 } (cp from White's side)
+const keyAt = ply => game.history.slice(0, ply).map(h => uciOf(h.move)).join(" ");
+const stateAt = ply => ply >= game.history.length ? game.state : game.history[ply].state;
+const evalAt = ply => evalCache.get(keyAt(ply));
+let analyzing = false;
+
+async function analyzeLoop() {
+  if (analyzing || !analyst || !analyst.ready || analyst.failed) return;
+  analyzing = true;
+  try {
+    while (true) {
+      const n = game.history.length;
+      // the current position first (live eval), then any earlier ones we skipped
+      let ply = -1;
+      for (let i = n; i >= 0; i--) if (!evalCache.has(keyAt(i))) { ply = i; break; }
+      if (ply < 0) break;
+      const key = keyAt(ply), s = stateAt(ply);
+      const moves = legalMoves(s);
+      if (!moves.length) {   // game over: no engine needed
+        evalCache.set(key, { cp: inCheck(s) ? (s.turn === "w" ? -100000 : 100000) : 0, best: null, cp2: null, over: true });
+      } else {
+        const eng = analyst;
+        const res = await eng.search({ moves: key, depth: eng.remote ? REMOTE_ANALYSIS_DEPTH : ANALYSIS_DEPTH, multipv: 2 });
+        if (eng !== analyst) continue;   // switched engines mid-search: redo this position
+        if (!res) break;
+        const l1 = res.lines[1], l2 = res.lines[2];
+        evalCache.set(key, {
+          cp: l1 ? whiteCp(l1.score, s.turn) : 0,
+          best: res.best,
+          cp2: l2 ? whiteCp(l2.score, s.turn) : null,
+        });
+      }
+      softRender();
+      commentOnRatings();
+    }
+  } finally { analyzing = false; }
+}
+
+/* ---------- move classification (chess.com style) ---------- */
+const CLASS_INFO = {
+  brilliant:  { sym: "!!", color: "#26c2a3", text: "is brilliant" },
+  great:      { sym: "!",  color: "#749bbf", text: "is a great move" },
+  best:       { sym: "★",  color: "#81b64c", text: "is best" },
+  book:       { sym: `<svg viewBox="0 0 24 24" width="64%" height="64%" aria-hidden="true"><path fill="#fff" d="M2 5.5C5 4 8.5 4 11.3 6v13.5C8.5 17.6 5 17.6 2 19zM22 5.5C19 4 15.5 4 12.7 6v13.5c2.8-1.9 6.3-1.9 9.3-.5z"/></svg>`,
+                color: "#a88865", text: "is a book move" },
+  excellent:  { sym: "✓",  color: "#96bc4b", text: "is excellent" },
+  good:       { sym: "✓",  color: "#95af8a", text: "is good" },
+  inaccuracy: { sym: "?!", color: "#f7c631", text: "is an inaccuracy" },
+  mistake:    { sym: "?",  color: "#ffa459", text: "is a mistake" },
+  blunder:    { sym: "??", color: "#fa412d", text: "is a blunder" },
+};
+const badgeHtml = cls => cls ? `<span class="badge" style="--bc:${CLASS_INFO[cls].color}" title="${cls}">${CLASS_INFO[cls].sym}</span>` : "";
+
+const ATK_VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
+function lowestAttacker(b, sq, by) {
+  const r = sq >> 3, f = sq & 7;
+  let best = Infinity;
+  const pr = by === "w" ? r + 1 : r - 1;
+  for (const df of [-1, 1]) if (onBoard(pr, f + df) && b[pr * 8 + f + df] === by + "p") return 1;
+  for (const [dr, df] of KNIGHT) if (onBoard(r + dr, f + df) && b[(r + dr) * 8 + f + df] === by + "n") best = Math.min(best, 3);
+  for (const [dirs, types] of [[ROOK_D, "rq"], [BISH_D, "bq"]]) {
+    for (const [dr, df] of dirs) {
+      for (let rr = r + dr, ff = f + df; onBoard(rr, ff); rr += dr, ff += df) {
+        const p = b[rr * 8 + ff];
+        if (!p) continue;
+        if (colorOf(p) === by && types.includes(typeOf(p))) best = Math.min(best, ATK_VAL[typeOf(p)]);
+        break;
+      }
+    }
+  }
+  for (const [dr, df] of KING) if (onBoard(r + dr, f + df) && b[(r + dr) * 8 + f + df] === by + "k") best = Math.min(best, 100);
+  return best;
+}
+// Did this move leave the moved piece where the opponent can win it?
+function isSacrifice(s, m) {
+  const piece = s.board[m.from], t = typeOf(piece), me = colorOf(piece), opp = other(me);
+  if (t === "p" || t === "k") return false;
+  const after = applyMove(s, m).board;
+  const val = ATK_VAL[m.promo || t];
+  const took = m.flag === "ep" ? 1 : s.board[m.to] ? ATK_VAL[typeOf(s.board[m.to])] : 0;
+  if (val - took < 2) return false;
+  if (!isAttacked(after, m.to, opp)) return false;
+  return !isAttacked(after, m.to, me) || lowestAttacker(after, m.to, opp) < val;
+}
+
+function classifyMove(i) {
+  const h = game.history[i];
+  if (!h) return null;
+  const e0 = evalAt(i), e1 = evalAt(i + 1);
+  if (!e0 || !e1) return null;
+  const mover = h.state.turn;
+  const w0 = winFor(e0.cp, mover), w1 = winFor(e1.cp, mover);
+  const loss = Math.max(0, w0 - w1);
+  const isBest = e0.best === uciOf(h.move);
+  const cls = isBest || loss < 0.005 ? "best"
+    : loss <= 0.02 ? "excellent"
+    : loss <= 0.05 ? "good"
+    : loss <= 0.10 ? "inaccuracy"
+    : loss <= 0.20 ? "mistake" : "blunder";
+  if (i < 8 && loss <= 0.10 && Math.abs(e1.cp) < 90000) return "book";   // never call a mate "book"   // reasonable opening moves, like chess.com's "Book"
+  if ((cls === "best" || cls === "excellent") && w1 >= 0.45 && w0 < 0.98 && isSacrifice(h.state, h.move)) return "brilliant";
+  if (isBest && e0.cp2 != null && w0 - winFor(e0.cp2, mover) >= 0.15 && w1 >= 0.4) return "great";
+  return cls;
+}
+
+function fmtEval(cp) {
+  if (Math.abs(cp) >= 90000) return (cp > 0 ? "" : "-") + "M" + (100000 - Math.abs(cp));
+  return (cp > 0 ? "+" : "") + (cp / 100).toFixed(2);
+}
+
+function renderEvalBar() {
+  const bar = $("evalBar"), fill = $("evalFill"), num = $("evalNum");
+  bar.classList.toggle("flip", flipped);
+  bar.classList.toggle("off", !enginesOk());
+  let e = null;
+  for (let i = game.history.length; i >= Math.max(0, game.history.length - 3) && !e; i--) e = evalAt(i);
+  if (!e) { if (!enginesOk()) { fill.style.height = "50%"; num.textContent = ""; } return; }
+  const w = winChance(e.cp);
+  fill.style.height = (w * 100).toFixed(1) + "%";
+  const whiteAhead = e.cp >= 0;
+  let label;
+  if (e.over) label = e.cp === 0 ? "½-½" : e.cp > 0 ? "1-0" : "0-1";
+  else if (Math.abs(e.cp) >= 90000) label = "M" + (100000 - Math.abs(e.cp));
+  else label = (Math.abs(e.cp) / 100).toFixed(1);
+  num.textContent = label;
+  const whiteAtBottom = !flipped;
+  num.className = "eval-num " + (whiteAhead ? "on-white " : "on-black ") +
+    ((whiteAhead === whiteAtBottom) ? "at-bottom" : "at-top");
+}
+
+function renderFeedback() {
+  const el = $("feedback");
+  if (!el) return;
+  if (!analyst || (!analyst.ready && !analyst.failed)) {
+    el.innerHTML = `<span class="muted">${analyst && analyst.remote ? "Waking up the Stockfish server…" : "Loading Stockfish…"}</span>`;
+    return;
+  }
+  if (analyst.failed) { el.innerHTML = `<span class="muted">Stockfish couldn't load, so the eval is off.</span>`; return; }
+  const i = game.history.length - 1;
+  const cur = evalAt(game.history.length);
+  const curTxt = !cur ? "…" : cur.over ? (cur.cp === 0 ? "½-½" : cur.cp > 0 ? "1-0" : "0-1") : fmtEval(cur.cp);
+  const evalTxt = `<span class="fb-eval">${curTxt}</span>`;
+  if (i < 0) { el.innerHTML = `<span class="muted">Make a move, and Stockfish will rate it.</span>${evalTxt}`; return; }
+  const cls = classifyMove(i);
+  const san = game.history[i].san;
+  if (!cls) { el.innerHTML = `<span class="muted">Analysing ${san}…</span>${evalTxt}`; return; }
+  const info = CLASS_INFO[cls];
+  el.innerHTML = `${badgeHtml(cls)}<span><b style="color:${info.color}">${san}</b> ${info.text}</span>${evalTxt}`;
+}
+
+/* ======================================================================
+   BOTS
+   ====================================================================== */
+const BOTS = [
+  { id: "sonflower", name: "Sonflower", rating: "??", worst: true,
+    blurb: "Looks at every legal move, then plays the very worst one. Powered by worstfish." },
+  { id: "pip", name: "Pip", rating: 400, skill: 0, depth: 1, color: "#7fa650",
+    blurb: "Just learned how the knight moves. Mostly." },
+  { id: "marigold", name: "Marigold", rating: 900, skill: 3, depth: 3, color: "#d99a1e",
+    blurb: "Loves bringing the queen out early." },
+  { id: "thorn", name: "Thorn", rating: 1500, skill: 8, depth: 6, color: "#b4533c",
+    blurb: "A solid club player who punishes loose pieces." },
+  { id: "ironbark", name: "Ironbark", rating: 2100, skill: 15, depth: 10, color: "#5d6f8a",
+    blurb: "Patient and sharp. Rarely blunders." },
+  { id: "stockfish", name: "Stockfish", rating: 3000, skill: 20, movetime: 1500, color: "#2f6f8f",
+    blurb: "Full strength. Good luck." },
+];
+const botById = id => BOTS.find(b => b.id === id);
+let mode = { bot: null, human: "w" };   // bot: null = two players on one screen
+let botToken = 0, botThinking = false;
+const botFor = c => (mode.bot && c !== mode.human) ? mode.bot : null;
+
+// Avatar markup. Sonflower: four queens orbiting a blunder (??) badge.
+function botAvatar(bot, size) {
+  if (bot.worst) {
+    const q = c => (window.PIECE_IMAGES && PIECE_IMAGES[DEFAULT_PIECES])
+      ? `<img src="${pieceUrl(DEFAULT_PIECES, c + "q")}" alt="">`
+      : `<span>${GLYPH.q}&#xFE0E;</span>`;
+    const arms = ["w", "b", "w", "b"].map((c, k) => `<div class="arm" style="--a:${k * 90}deg">${q(c)}</div>`).join("");
+    return `<div class="bot-av sonflower" style="--s:${size}px"><div class="core">??</div><div class="orbit">${arms}</div></div>`;
+  }
+  return `<div class="bot-av" style="--s:${size}px;--c:${bot.color}">${bot.name[0]}</div>`;
+}
+
+async function chooseBotMove(bot) {
+  const key = keyAt(game.history.length);
+  const moves = game.legal;
+  if (!player || player.failed) return moves[Math.floor(Math.random() * moves.length)];
+  if (bot.worst) {
+    // worstfish: score every legal move, then pick the lowest
+    const res = await player.search({ moves: key, depth: player.remote ? 10 : 6, multipv: Math.min(256, moves.length), skill: 20 });
+    if (!res) return moves[Math.floor(Math.random() * moves.length)];
+    const val = sc => sc.mate != null ? (sc.mate > 0 ? 100000 - sc.mate : -100000 - sc.mate) : sc.cp;
+    const scored = Object.values(res.lines).map(l => ({ uci: l.pv[0], v: val(l.score) }));
+    const worstV = Math.min(...scored.map(x => x.v));
+    const pool = scored.filter(x => x.v === worstV);
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    return moves.find(m => uciOf(m) === pick.uci) || moves[0];
+  }
+  const res = await player.search({ moves: key, skill: bot.skill, depth: bot.depth, movetime: bot.movetime || 0, multipv: 1 });
+  return (res && moves.find(m => uciOf(m) === res.best)) || moves[Math.floor(Math.random() * moves.length)];
+}
+
+async function maybeBotMove() {
+  if (!mode.bot || game.result || botThinking || game.state.turn === mode.human) return;
+  if (player && !player.ready && !player.failed) { setTimeout(maybeBotMove, 300); return; }   // engine still loading
+  const token = ++botToken, ply = game.history.length, t0 = performance.now();
+  botThinking = true; renderStatus();
+  let move;
+  try { move = await chooseBotMove(mode.bot); } finally { botThinking = false; }
+  const wait = Math.max(0, 450 - (performance.now() - t0));   // don't reply instantly
+  setTimeout(() => {
+    if (token !== botToken || game.history.length !== ply || game.result || !move) { renderStatus(); return; }
+    commit(move);
+  }, wait);
+}
+
+function stopBot() {
+  botToken++;
+  if (botThinking && player) player.stop();
+}
+
+/* ---------- new game screen ---------- */
+let chosenBot = "sonflower", chosenColor = "w";
+function renderPlayModal() {
+  const grid = $("botGrid");
+  grid.innerHTML = "";
+  for (const b of BOTS) {
+    const opt = document.createElement("div");
+    opt.className = "theme-opt" + (b.id === chosenBot ? " on" : "");
+    opt.innerHTML = `${botAvatar(b, 56)}<b>${b.name}</b>${b.rating}`;
+    opt.onclick = () => { chosenBot = b.id; renderPlayModal(); };
+    grid.appendChild(opt);
+  }
+  const b = botById(chosenBot);
+  $("botDetail").innerHTML = `${botAvatar(b, 72)}<div><h4>${b.name} <span class="rating">(${b.rating})</span></h4><p>${b.blurb}</p></div>`;
+  for (const btn of $("colorSeg").querySelectorAll("button")) btn.classList.toggle("on", btn.dataset.c === chosenColor);
+  onEngineStatus();
+}
+function openPlayModal() {
+  $("endOverlay").classList.remove("show");
+  renderPlayModal();
+  $("playModal").classList.add("show");
+}
+function startGame(bot, humanColor) {
+  $("playModal").classList.remove("show");
+  $("endOverlay").classList.remove("show");
+  $("promoOverlay").classList.remove("show");
+  stopBot();
+  mode = { bot, human: humanColor };
+  flipped = !!bot && humanColor === "b";
+  premoves = []; selPremove = false;
+  game.reset(); selected = -1;
+  hideBubble(); commented.clear(); shownBadgeKey = "";
+  render();
+  dealIn();
+  playSound("gameStart");
+  if (bot) setTimeout(() => say("greet", 2), 500);
+  analyzeLoop();
+  setTimeout(maybeBotMove, 600);   // let the pieces land first
+}
+
+/* ======================================================================
+   BOT DIALOGUE
+   ====================================================================== */
+const DIALOGUE = {
+  sonflower: {
+    greet: [
+      "My coach is Zach from chess.com.",
+      "Zach says I have a lot of potential. To get worse.",
+      "I've been studying all week. Mostly how to lose faster.",
+      "Fair warning: I'm on a 400-game losing streak and I'm proud of it.",
+      "Hi! I'm Sonflower. I see the board differently. Upside down, mostly.",
+      "Zach gave me homework: hang the queen by move ten. I'm ahead of schedule.",
+      "Let's have a clean game. Clean of good moves.",
+    ],
+    move: [
+      "Zach taught me this one.",
+      "Trust the process.",
+      "That's a novelty. Nobody has ever wanted to play it.",
+      "Calculated. Badly, but calculated.",
+      "I call this the Sonflower Gambit.",
+      "Every piece is a free piece if you believe.",
+      "My queen wanted some fresh air.",
+      "Positionally, this is a mess. Perfect.",
+      "Stockfish screamed when I played that.",
+      "My king doesn't need safety. He's brave.",
+      "I'm sacrificing. For nothing. Just vibes.",
+      "Zach would be so proud. Or confused. Probably confused.",
+      "Opening theory is for people who want to win.",
+      "I saw a good move. I didn't like it.",
+      "This is the move Zach told me never to play.",
+      "Development is overrated.",
+      "I'm playing for the swindle. Against myself.",
+      "Don't worry, it gets worse.",
+    ],
+    myBlunder: [
+      "?? That's my favorite punctuation.",
+      "Another blunder! I'm on fire. My position is also on fire.",
+      "Did you see that? Pure art.",
+      "Worstfish says that's the worst move. Worstfish is never wrong.",
+      "Zach is going to frame that one.",
+      "Two question marks? I was going for three.",
+    ],
+    capture: [
+      "Oops. I took something. That wasn't the plan.",
+      "Sorry, my hand slipped.",
+      "I didn't mean to capture that. Please take it back. Wait, you can't.",
+    ],
+    check: [
+      "Check! Sorry! I'll make it up to you.",
+      "Check. Don't worry, I'll mess it up next move.",
+    ],
+    userCheck: [
+      "My king loves the attention.",
+      "Check? Finally, some excitement.",
+      "Oh no. Anyway.",
+    ],
+    userCapture: [
+      "Take it. Take everything. I insist.",
+      "Enjoy! There's more where that came from.",
+      "That piece was a gift. Zach says sharing is caring.",
+    ],
+    userBlunder: [
+      "Hey! That's MY move!",
+      "Are you trying to out-blunder me? Respect.",
+      "Zach would like to sign you as a student.",
+      "Welcome to the club. We meet on Tuesdays.",
+    ],
+    userGreat: [
+      "Show-off.",
+      "Wow, a good move. Haven't seen one of those in a while.",
+    ],
+    userBrilliant: [
+      "Brilliant? In MY game? Rude.",
+      "Whoa. That should be illegal.",
+      "Zach is going to want to coach YOU now. Please don't go.",
+    ],
+    win: [
+      "Wait, I won?? Zach is going to be furious.",
+      "This is a disaster. I'm deleting my rating.",
+      "How did that happen? I played so badly!",
+    ],
+    lose: [
+      "Another flawless loss. Zach, are you watching?",
+      "GG! Exactly as planned.",
+      "That's loss number 401. Cake time.",
+      "Losing is a skill, and I'm the best at it.",
+    ],
+    draw: ["A draw? I tried so hard to lose.", "A draw feels like a win, and I hate winning."],
+    takeback: ["Takebacks? Sure. I'd take back all of mine too.", "Undo all you want. I never undo a blunder."],
+  },
+  pip: {
+    greet: ["Hi! Which one's the horsey?", "I just learned chess yesterday! Be nice!", "Is it okay if I go second? I mean first? Whichever."],
+    move: ["Is that how the knight moves? I think so.", "I like this move. It's shiny.", "Hmm... yeah, that one!", "My big sister plays like this."],
+    capture: ["I got one!", "Yay, a piece!"],
+    check: ["Check! Did I say it right?", "Check! That means your king is scared, right?"],
+    userCheck: ["Eek! My king!", "Oh no, oh no, oh no."],
+    userCapture: ["Hey, I needed that!", "Aww, my piece."],
+    userBlunder: ["Ooh, can I take that?", "Wait, are you letting me win?"],
+    userGreat: ["Whoa, how did you see that?"],
+    userBrilliant: ["That was SO cool. Can you teach me?"],
+    win: ["I won?! I'm telling everyone!", "Best day ever!"],
+    lose: ["Good game! Can we play again?", "You're really good!"],
+    draw: ["A tie! We both win!"],
+    takeback: ["Sure! I make mistakes too."],
+  },
+  marigold: {
+    greet: ["Let's play! My queen is already stretching.", "Hello! I hope you like queen moves."],
+    move: ["Queen time!", "Bold is beautiful.", "Every game needs a little drama.", "I'd move the queen again if I could."],
+    capture: ["Snap!", "Thank you very much."],
+    check: ["Check, darling.", "Your king looks a little nervous."],
+    userCheck: ["How rude!", "Oh my."],
+    userCapture: ["Hmph. I'll remember that.", "Not my favorite piece anyway."],
+    userBlunder: ["Ooh, a gift! For me?", "Careful, darling."],
+    userGreat: ["Nice one. I'm almost impressed."],
+    userBrilliant: ["Well! Aren't you full of surprises."],
+    win: ["The queen always wins.", "Better luck next time, darling."],
+    lose: ["Well played. My queen needs a nap.", "You earned that one."],
+    draw: ["A draw? How dull. Again!"],
+    takeback: ["Fine, one more chance."],
+  },
+  thorn: {
+    greet: ["Let's see what you've got.", "No takebacks at my club. But fine, here."],
+    move: ["Solid.", "Pieces to good squares. That's all chess is.", "I've seen this structure a thousand times.", "Let's tighten things up."],
+    capture: ["Loose piece. Thanks.", "Free material is free material."],
+    check: ["Check.", "Mind the king."],
+    userCheck: ["Annoying.", "I see it."],
+    userCapture: ["Fair trade.", "I allowed that."],
+    userBlunder: ["You left that hanging.", "That's going to cost you."],
+    userGreat: ["Good move. Didn't expect that."],
+    userBrilliant: ["Hm. That's actually strong."],
+    win: ["Solid game. Work on your tactics.", "That's how it's done."],
+    lose: ["Well played. You earned it.", "I'll be studying this one."],
+    draw: ["A fair result."],
+    takeback: ["One takeback. Don't make it a habit."],
+  },
+  ironbark: {
+    greet: ["Patience wins games. Shall we?", "Good luck. Take your time."],
+    move: ["Slow and steady.", "Every move has a purpose.", "The position will tell us what to do.", "Small advantages add up."],
+    capture: ["I'll take that, with thanks.", "Material is a quiet kind of strength."],
+    check: ["Check.", "Your king should find shelter."],
+    userCheck: ["A reasonable try.", "My king is fine."],
+    userCapture: ["As expected.", "A fair exchange."],
+    userBlunder: ["That one will hurt.", "Look again at that square."],
+    userGreat: ["A fine move."],
+    userBrilliant: ["Excellent. Truly."],
+    win: ["A good fight. Review the middlegame.", "Well fought."],
+    lose: ["You played very well.", "I bow to that."],
+    draw: ["Balance. A fitting end."],
+    takeback: ["Of course. Learn from it."],
+  },
+  stockfish: {
+    greet: ["Hello.", "Ready."],
+    move: ["Book move.", "Evaluation stable.", "As calculated.", "Depth sufficient."],
+    capture: ["Material gained.", "+1."],
+    check: ["Check.", "Forced sequence."],
+    userCheck: ["Noted.", "Spite check."],
+    userCapture: ["Recapture available."],
+    userBlunder: ["Mate is near.", "Evaluation: winning."],
+    userGreat: ["Correct."],
+    userBrilliant: ["Unexpected. Impressive."],
+    win: ["1-0.", "Game over."],
+    lose: ["Error. Error. Error.", "That should not be possible."],
+    draw: ["½-½."],
+    takeback: ["Recomputing."],
+  },
+};
+
+let bubbleTimer = 0, bubblePriority = 0, lastLine = "";
+const commented = new Set();
+function say(event, priority = 1, chance = 1) {
+  if (!mode.bot || Math.random() > chance) return;
+  const lines = (DIALOGUE[mode.bot.id] || {})[event];
+  if (!lines || !lines.length) return;
+  const el = $("bubble");
+  if (el.classList.contains("show") && priority < bubblePriority) return;   // don't talk over something important
+  let line = lines[Math.floor(Math.random() * lines.length)];
+  if (line === lastLine && lines.length > 1) line = lines[(lines.indexOf(line) + 1) % lines.length];
+  lastLine = line; bubblePriority = priority;
+  el.textContent = line;
+  el.classList.remove("show"); void el.offsetWidth; el.classList.add("show");
+  clearTimeout(bubbleTimer);
+  bubbleTimer = setTimeout(() => el.classList.remove("show"), Math.max(2800, line.length * 65));
+}
+function hideBubble() { clearTimeout(bubbleTimer); $("bubble").classList.remove("show"); }
+
+// When Stockfish finishes rating a move, the bot reacts to it.
+function commentOnRatings() {
+  if (!mode.bot) return;
+  const n = game.history.length;
+  for (let i = Math.max(0, n - 2); i < n; i++) {
+    const key = keyAt(i + 1);
+    if (commented.has(key)) continue;
+    const cls = classifyMove(i);
+    if (!cls) continue;
+    commented.add(key);
+    const byHuman = game.history[i].state.turn === mode.human;
+    if (byHuman) {
+      if (cls === "brilliant") say("userBrilliant", 2);
+      else if (cls === "great") say("userGreat", 2, 0.7);
+      else if (cls === "blunder") say("userBlunder", 2);
+      else if (cls === "mistake") say("userBlunder", 1, 0.4);
+    } else if (mode.bot.worst && cls === "blunder") {
+      say("myBlunder", 1, 0.45);
+    }
+  }
+}
+
+/* ======================================================================
+   FEEL: piece slides, capture pops, deal-in, confetti
+   ====================================================================== */
+const reduceMotion = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+let dropInProgress = false;     // moves dropped by drag don't slide (like chess.com)
+let animUntil = 0;
+let shownBadgeKey = "";
+
+function softRender() {
+  if (drag) { renderEvalBar(); renderFeedback(); return; }
+  const wait = animUntil - performance.now();
+  if (wait > 0) { clearTimeout(softRender.t); softRender.t = setTimeout(softRender, wait + 10); return; }
+  render();
+}
+const sqCell = sq => boardEl.querySelector(`.sq[data-sq="${sq}"]`);
+function cellXY(sq) { const v = flipped ? 63 - sq : sq; return [v & 7, v >> 3]; }
+
+function slidePiece(from, to, ms = 190) {
+  const cell = sqCell(to), el = cell && cell.querySelector(".piece:not(.cap-fade)");
+  if (!el || reduceMotion()) return;
+  const size = boardEl.clientWidth / 8;
+  const [fx, fy] = cellXY(from), [tx, ty] = cellXY(to);
+  const base = getComputedStyle(el).transform;
+  const end = base === "none" ? "translate(0,0)" : base;
+  el.style.zIndex = 6;
+  const a = el.animate(
+    [{ transform: `translate(${(fx - tx) * size}px, ${(fy - ty) * size}px) ${base === "none" ? "" : base}` }, { transform: end }],
+    { duration: ms, easing: "cubic-bezier(.22,.8,.3,1)" });
+  a.onfinish = a.oncancel = () => { el.style.zIndex = ""; };
+  animUntil = Math.max(animUntil, performance.now() + ms + 20);
+}
+function captureEffect(piece, sq) {
+  const cell = sqCell(sq);
+  if (!cell || reduceMotion()) return;
+  const ghost = pieceEl(piece);
+  ghost.classList.add("cap-fade");
+  cell.insertBefore(ghost, cell.firstChild);
+  const ring = document.createElement("div");
+  ring.className = "cap-burst";
+  cell.appendChild(ring);
+  setTimeout(() => { ghost.remove(); ring.remove(); }, 360);
+}
+function dealIn() {
+  if (reduceMotion()) return;
+  boardEl.querySelectorAll(".sq .piece").forEach(el => {
+    const sq = +el.closest(".sq").dataset.sq, [x, y] = cellXY(sq);
+    const fromTop = y < 4, base = getComputedStyle(el).transform;
+    const end = base === "none" ? "translate(0,0)" : base;
+    el.animate([
+      { transform: `translateY(${fromTop ? -60 : 60}%) scale(.85)`, opacity: 0 },
+      { transform: end, opacity: 1 },
+    ], { duration: 340, delay: (fromTop ? y : 7 - y) * 45 + x * 18, easing: "cubic-bezier(.2,.9,.3,1.15)", fill: "backwards" });
+  });
+  animUntil = performance.now() + 750;
+}
+function confetti() {
+  if (reduceMotion()) return;
+  const c = document.createElement("canvas");
+  c.className = "confetti";
+  c.width = innerWidth * devicePixelRatio; c.height = innerHeight * devicePixelRatio;
+  document.body.appendChild(c);
+  const g = c.getContext("2d"); g.scale(devicePixelRatio, devicePixelRatio);
+  const r = boardEl.getBoundingClientRect();
+  const colors = ["#81b64c", "#f7c631", "#26c2a3", "#fa412d", "#749bbf", "#ffffff"];
+  const parts = Array.from({ length: 160 }, () => ({
+    x: r.left + r.width / 2, y: r.top + r.height / 2,
+    vx: (Math.random() - .5) * 14, vy: -Math.random() * 13 - 4,
+    w: 5 + Math.random() * 6, h: 8 + Math.random() * 8, a: Math.random() * 6, va: (Math.random() - .5) * .4,
+    col: colors[Math.floor(Math.random() * colors.length)],
+  }));
+  const t0 = performance.now();
+  (function frame(t) {
+    const life = (t - t0) / 1900;
+    g.clearRect(0, 0, innerWidth, innerHeight);
+    for (const p of parts) {
+      p.vy += .38; p.vx *= .99; p.x += p.vx; p.y += p.vy; p.a += p.va;
+      g.save(); g.globalAlpha = Math.max(0, 1 - life); g.translate(p.x, p.y); g.rotate(p.a);
+      g.fillStyle = p.col; g.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); g.restore();
+    }
+    if (life < 1) requestAnimationFrame(frame); else c.remove();
+  })(t0);
+}
+
+/* ---------- moving ---------- */
+function attemptMove(from, to) {
+  const options = game.legal.filter(m => m.from === from && m.to === to);
+  if (!options.length) return false;
+  if (options.length > 1) { askPromotion(options); return true; }
+  commit(options[0]);
+  return true;
+}
+
+function commit(m) {
+  const captured = game.state.board[m.to] || m.flag === "ep";
+  const capSq = m.flag === "ep" ? m.to + (game.state.turn === "w" ? 8 : -8) : m.to;
+  const capPiece = game.state.board[capSq] && capSq !== m.from ? game.state.board[capSq] : null;
+  const animate = !dropInProgress;
+  const byBot = !!(mode.bot && game.state.turn !== mode.human);
+  // "self" = the side at the bottom of the board, "opponent" = the side at the top
+  const mover = game.state.turn, isSelf = mover === (flipped ? "b" : "w");
+  const san = game.play(m);
+  if (selPremove) selPremove = false;   // a waiting piece that was picked up is now simply selected
+  else selected = -1;
+  render();
+  if (capPiece) captureEffect(capPiece, capSq);
+  if (animate) slidePiece(m.from, m.to);
+  if (m.flag === "castleK") slidePiece(m.to + 1, m.to - 1);
+  if (m.flag === "castleQ") slidePiece(m.to - 2, m.to + 1);
+  // the bot talks
+  if (mode.bot && game.result) {
+    const w = game.result.winner;
+    setTimeout(() => say(!w ? "draw" : w === mode.human ? "lose" : "win", 3), 250);
+  } else if (byBot) {
+    if (san.includes("+")) say("check", 1, 0.6);
+    else if (captured) say("capture", 1, 0.35);
+    else say("move", 1, mode.bot.worst ? 0.45 : 0.25);
+  } else if (mode.bot) {
+    if (san.includes("+")) say("userCheck", 1, 0.5);
+    else if (captured) say("userCapture", 1, 0.3);
+  }
+  if (game.result && game.result.winner && (!mode.bot || game.result.winner === mode.human)) setTimeout(confetti, 200);
+  if (game.result) {
+    if (san.includes("#")) { playSound("check"); playSound("gameEnd", 0.15); }  // checkmate = check + game end
+    else playSound(game.result.winner ? "gameEnd" : "gameDraw");
+    setTimeout(showEnd, 350);
+  }
+  else if (san.includes("+")) playSound("check");
+  else if (m.promo) playSound("promote");
+  else if (m.flag === "castleK" || m.flag === "castleQ") playSound("castle");
+  else if (captured) playSound("capture");
+  else playSound(isSelf ? "moveSelf" : "moveOpponent");
+  if (game.result) { premoves = []; } else runPremove();
+  analyzeLoop();
+  maybeBotMove();
+}
+
+function askPromotion(options) {
+  const overlay = $("promoOverlay"), box = $("promo");
+  box.innerHTML = "";
+  const c = game.state.turn;
+  for (const m of options) {
+    const opt = document.createElement("div");
+    opt.appendChild(pieceEl(c + m.promo));
+    opt.onclick = e => { e.stopPropagation(); overlay.classList.remove("show"); commit(m); };
+    box.appendChild(opt);
+  }
+  overlay.onclick = () => { overlay.classList.remove("show"); selected = -1; render(); };
+  overlay.classList.add("show");
+}
+
+function showEnd() {
+  let title = game.result.title;
+  if (mode.bot && game.result.winner) title = game.result.winner === mode.human ? "You Won!" : `${mode.bot.name} Won`;
+  $("endTitle").textContent = title;
+  $("endReason").textContent = game.result.reason;
+  $("endOverlay").classList.add("show");
+}
+
+/* ---------- pointer input: click-to-move and drag-and-drop ---------- */
+const sqFromPoint = (x, y) => {
+  const el = document.elementFromPoint(x, y);
+  const sq = el && el.closest(".sq");
+  return sq ? +sq.dataset.sq : -1;
+};
+
+boardEl.addEventListener("pointerdown", e => {
+  if (e.button !== 0 || game.result) return;
+  if (e.target.closest(".overlay")) return;
+  const sq = sqFromPoint(e.clientX, e.clientY);
+  if (sq < 0) return;
+  const turn = game.state.turn;
+  const shown = premoves.length ? premoveBoard() : game.state.board;
+  const p = shown[sq];
+
+  // clicking a target of the currently selected piece (a move, or a premove)
+  if (selected >= 0 && sq !== selected) {
+    if (!selPremove && game.legal.some(m => m.from === selected && m.to === sq)) { attemptMove(selected, sq); return; }
+    if (selPremove && premoveTargets(shown, selected).includes(sq)) { queuePremove(selected, sq); return; }
+  }
+  if (p && !(mode.bot && colorOf(p) !== mode.human)) {
+    // your own piece when it's your turn = normal move; the waiting side's piece = premove
+    const isPremove = colorOf(p) !== turn;
+    drag = { from: sq, piece: p, premove: isPremove, startX: e.clientX, startY: e.clientY, moved: false, wasSelected: selected === sq, ghost: null };
+    selected = sq; selPremove = isPremove;
+    boardEl.setPointerCapture(e.pointerId);
+    render();
+  } else if (selected >= 0) {
+    selected = -1; selPremove = false;
+    render();
+  } else {
+    cancelPremoves();   // clicking an empty square with nothing selected clears premoves
+  }
+});
+
+// Right-click on the board cancels premoves, like chess.com.
+boardEl.addEventListener("contextmenu", e => {
+  e.preventDefault();
+  cancelPremoves();
+});
+
+boardEl.addEventListener("pointermove", e => {
+  if (!drag) return;
+  if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 4) return;
+  if (!drag.moved) {
+    drag.moved = true;
+    drag.ghost = pieceEl(drag.piece);
+    drag.ghost.classList.add("ghost");
+    document.body.appendChild(drag.ghost);
+  }
+  drag.ghost.style.left = e.clientX + "px";
+  drag.ghost.style.top = e.clientY + "px";
+  const h = sqFromPoint(e.clientX, e.clientY);
+  if (h !== hoverSq) { hoverSq = h; render(); }
+});
+
+const endDrag = e => {
+  if (!drag) return;
+  const d = drag;
+  drag = null; hoverSq = -1;
+  if (d.ghost) d.ghost.remove();
+  if (d.moved) {
+    const to = sqFromPoint(e.clientX, e.clientY);
+    if (to >= 0 && to !== d.from) {
+      if (d.premove) {
+        if (premoveTargets(premoves.length ? premoveBoard() : game.state.board, d.from).includes(to)) { queuePremove(d.from, to); return; }
+      } else {
+        dropInProgress = true;
+        const ok = attemptMove(d.from, to);
+        dropInProgress = false;
+        if (ok) return;
+        playSound("illegal");
+      }
+    }
+  } else if (d.wasSelected) {
+    selected = -1; selPremove = false;   // clicking a selected piece again deselects it
+  }
+  render();
+};
+boardEl.addEventListener("pointerup", endDrag);
+boardEl.addEventListener("pointercancel", endDrag);
+
+/* ---------- buttons & keys ---------- */
+$("newBtn").onclick = openPlayModal;
+$("endNew").onclick = openPlayModal;
+$("playClose").onclick = () => $("playModal").classList.remove("show");
+$("playModal").onclick = e => { if (e.target === $("playModal")) $("playModal").classList.remove("show"); };
+$("friendBtn").onclick = () => startGame(null, "w");
+$("playBtn").onclick = () => startGame(botById(chosenBot), chosenColor === "r" ? (Math.random() < .5 ? "w" : "b") : chosenColor);
+for (const btn of $("colorSeg").querySelectorAll("button")) btn.onclick = () => { chosenColor = btn.dataset.c; renderPlayModal(); };
+$("endClose").onclick = () => $("endOverlay").classList.remove("show");
+$("undoBtn").onclick = () => {
+  $("endOverlay").classList.remove("show");
+  premoves = []; selPremove = false;
+  stopBot();
+  if (game.undo()) {
+    selected = -1;
+    // against a bot, go back to your own turn
+    if (mode.bot && game.state.turn !== mode.human && game.history.length) game.undo();
+    say("takeback", 1, 0.6);
+  }
+  render();
+  analyzeLoop();
+  maybeBotMove();
+};
+$("flipBtn").onclick = () => { flipped = !flipped; render(); };
+document.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); $("undoBtn").click(); }
+  else if (e.key.toLowerCase() === "f" && !e.ctrlKey) $("flipBtn").click();
+  else if (e.key.toLowerCase() === "t" && !e.ctrlKey) $("themeBtn").click();
+  else if (e.key === "Escape") { $("themeModal").classList.remove("show"); $("playModal").classList.remove("show"); premoves = []; selPremove = false; selected = -1; render(); }
+});
+
+const themeModal = $("themeModal");
+$("themeBtn").onclick = () => { renderThemePicker(); themeModal.classList.add("show"); };
+$("themeDone").onclick = () => themeModal.classList.remove("show");
+themeModal.onclick = e => { if (e.target === themeModal) themeModal.classList.remove("show"); };
+if (!THEMES.pieces.length && !THEMES.boards.length) $("themeBtn").hidden = true;
+
+loadTheme();
+applyBoardTheme();
+preloadPieces();
+game.reset();
+render();
+startEngines();
+window.MCMR = { game, legalMoves, applyMove, initialState, toSAN, render, BOTS, startGame, evalCache, classifyMove };
+</script>
+</body>
+</html>

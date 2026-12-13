@@ -1,0 +1,19 @@
+# Render blueprint: creates the Stockfish engine server from server/Dockerfile.
+# In Render: New + -> Blueprint -> pick this repository.
+services:
+  - type: web
+    name: mcmr-stockfish
+    runtime: docker
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: ./server
+    plan: starter          # "free" works too, but it sleeps when idle and is very slow at chess
+    healthCheckPath: /health
+    envVars:
+      - key: ENGINES
+        value: "1"
+      - key: THREADS
+        value: "1"
+      - key: HASH_MB
+        value: "64"
+      - key: ALLOWED_ORIGINS
+        value: "*"         # after the game is online, set this to your game's address, e.g. https://yourname.github.io
