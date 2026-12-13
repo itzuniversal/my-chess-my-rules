@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
-<meta name="app-version" content="20261213223959">
+<meta name="app-version" content="20261213225913">
 <style>
   :root {
     color-scheme: dark;
@@ -1690,6 +1690,10 @@ const BOTS = [
     photo: "assets/bots/gothamchess.jpg",
     blurb: "Always plays his favorites: the Vienna Gambit or the London System with White, the Scandinavian, King's Indian or Grünfeld with Black.",
     disclaimer: "Fan-made bot. Not made, endorsed or affiliated with Levy Rozman / GothamChess." },
+  { id: "wittyalien", name: "Witty Alien", rating: 2400, skill: 20, movetime: 900, repertoire: true, brilliantFarmer: true,
+    photo: "assets/bots/wittyalien.jpg",
+    blurb: "Farms brilliants: always goes for the Alien Gambit with White and plays any sacrifice that still holds up.",
+    disclaimer: "Fan-made bot. Not made, endorsed or affiliated with Witty Alien." },
   { id: "pip", name: "Pip", rating: 400, skill: 0, depth: 1, color: "#7fa650",
     blurb: "Just learned how the knight moves. Mostly." },
   { id: "marigold", name: "Marigold", rating: 900, skill: 3, depth: 3, color: "#d99a1e",
@@ -1725,9 +1729,14 @@ function botAvatar(bot, size) {
   return `<div class="bot-av" style="--s:${size}px;--c:${bot.color}">${bot.name[0]}</div>`;
 }
 
-// GothamChess's repertoire, in the order he plays it
-function repertoireMoves() {
+// Bot repertoires, in the order they play them. `force` moves skip the soundness check.
+function repertoireMoves(bot) {
   const s = game.state, b = s.board;
+  if (bot.id === "wittyalien") {
+    // The Alien Gambit: 1.e4 c6 2.d4 d5 3.Nc3 dxe4 4.Nxe4 Nf6 5.Ng5 and the knight crashes into f7
+    if (s.turn !== "w") return null;
+    return { name: "alien", moves: ["e2e4", "d2d4", "b1c3", "c3e4", "e4g5", "g5f7", "g1f3", "f1c4", "d1e2"], force: ["e4g5", "g5f7"] };
+  }
   if (s.turn === "w") {
     return mode.plan === "london"
       ? { name: "london", moves: ["d2d4", "c1f4", "e2e3", "g1f3", "c2c3", "b1d2", "f1d3", "h2h3", "e1g1"] }
@@ -1749,8 +1758,12 @@ async function chooseBotMove(bot) {
   const moves = game.legal;
   if (!player || player.failed) return moves[Math.floor(Math.random() * moves.length)];
   if (bot.repertoire && game.history.length < 22) {
-    const plan = repertoireMoves();
-    const u = plan.moves.find(u => moves.some(m => uciOf(m) === u));
+    const plan = repertoireMoves(bot);
+    const u = plan && plan.moves.find(u => moves.some(m => uciOf(m) === u));
+    if (u && plan.force && plan.force.includes(u)) {   // played no matter what the engine thinks
+      if (!openingsAnnounced.has(plan.name)) { openingsAnnounced.add(plan.name); pendingOpeningLine = plan.name; }
+      return moves.find(m => uciOf(m) === u);
+    }
     if (u) {
       // keep it sound: play it if Stockfish rates it within about a pawn of its best move
       const depth = player.full ? 14 : 10;
@@ -1775,6 +1788,21 @@ async function chooseBotMove(bot) {
     const pool = scored.filter(x => x.v === worstV);
     const pick = pool[Math.floor(Math.random() * pool.length)];
     return moves.find(m => uciOf(m) === pick.uci) || moves[0];
+  }
+  if (bot.brilliantFarmer) {
+    // look at the top 5 moves; if one of them sacrifices material and is nearly as good as the best, play it
+    const res = await player.search({ moves: key, depth: player.full ? 13 : 9, multipv: Math.min(5, moves.length), skill: 20 });
+    if (res && res.lines[1]) {
+      const val = sc => sc.mate != null ? (sc.mate > 0 ? 100000 - sc.mate : -100000 - sc.mate) : sc.cp;
+      const lines = Object.values(res.lines).map(l => ({ m: moves.find(x => uciOf(x) === l.pv[0]), v: val(l.score) })).filter(x => x.m);
+      const bestV = val(res.lines[1].score);
+      const sac = lines.find(x => x.v >= bestV - 80 && x.v > -100 && isSacrifice(game.state, x.m));
+      if (sac) return sac.m;
+      // about 2400: usually the best move, sometimes a close second
+      const second = lines[1];
+      if (second && second.v >= bestV - 40 && Math.random() < .25) return second.m;
+      return lines[0].m;
+    }
   }
   const res = await player.search({ moves: key, skill: bot.skill, depth: bot.depth, movetime: bot.movetime || 0, multipv: 1 });
   return (res && moves.find(m => uciOf(m) === res.best)) || moves[Math.floor(Math.random() * moves.length)];
@@ -2044,6 +2072,34 @@ const DIALOGUE = {
     lose: ["Error. Error. Error.", "That should not be possible."],
     draw: ["½-½."],
     takeback: ["Recomputing."],
+  },
+  wittyalien: {
+    greet: [
+      "Welcome, earthling. Get ready for brilliants.",
+      "Today's goal: as many brilliants as possible.",
+      "Let's farm some brilliants.",
+    ],
+    alien: ["The Alien Gambit. You know it's coming.", "Knight to g5. Brace yourself."],
+    alienSac: ["*rips shirt off* BRILLIANT!!!!"],
+    sac: ["BRILLIANT!!!", "*rips shirt off* BRILLIANT!!!!", "Free piece? No. BRILLIANT!!!"],
+    myBrilliant: ["*rips shirt off* BRILLIANT!!!!", "BRILLIANT!!!", "BRILLIANT!!! Another one for the collection."],
+    move: [
+      "Chess is a practical game.",
+      "Looking for a brilliant...",
+      "No brilliant yet. Patience.",
+      "Every position has a brilliant hiding in it.",
+    ],
+    capture: ["I'll take it. Brilliants need material to give away later."],
+    check: ["Check! A brilliant is coming."],
+    userCheck: ["Interesting. Very interesting."],
+    userCapture: ["You took the bait. Probably."],
+    userBlunder: ["Thank you for setting up my next brilliant.", "Oh, that's a gift."],
+    userGreat: ["Okay, that's a good move."],
+    userBrilliant: ["Hey, that's MY brilliant!", "BRILLIANT!!! Wait, that was yours."],
+    win: ["GG! Count the brilliants.", "The Alien Gambit never fails. Mostly."],
+    lose: ["I lost, but how many brilliants did I get?", "Worth it for the brilliants."],
+    draw: ["A draw. At least there were brilliants."],
+    takeback: ["Take it back? Sure, it wasn't brilliant anyway."],
   },
   gothamchess: {
     greet: [
@@ -2332,7 +2388,8 @@ function commit(m, opts = {}) {
   const capPiece = game.state.board[capSq] && capSq !== m.from ? game.state.board[capSq] : null;
   const animate = !dropInProgress && !opts.instant;
   const prevPiece = game.state.board[m.from];
-  const rookSac = typeOf(prevPiece) === "r" && isSacrifice(game.state, m);
+  const anySac = isSacrifice(game.state, m);
+  const rookSac = typeOf(prevPiece) === "r" && anySac;
   const byBot = !!botFor(game.state.turn);
   // "self" = the side at the bottom of the board, "opponent" = the side at the top
   const mover = game.state.turn, isSelf = mover === (flipped ? "b" : "w");
@@ -2358,8 +2415,12 @@ function commit(m, opts = {}) {
     // bot vs bot: the winner gloats (white speaks on a draw); you vs bot: the bot reacts
     const speaker = spectating() ? (w || "w") : other(mode.human);
     setTimeout(() => say(!w ? "draw" : w === speaker ? "win" : "lose", 3, 1, speaker), 250);
+  } else if (moverBot && moverBot.brilliantFarmer && uciOf(m) === "g5f7") {
+    say("alienSac", 3, 1, mover); pendingOpeningLine = null;
   } else if (moverBot && pendingOpeningLine) {
     say(pendingOpeningLine, 2, 1, mover); pendingOpeningLine = null;
+  } else if (moverBot && moverBot.brilliantFarmer && anySac) {
+    say("sac", 2, 1, mover);
   } else if (typeOf(m.promo ? "x" : prevPiece) === "r" && rookSac && (moverBot || oppBot)) {
     say("rookSac", 2, 1, moverBot ? mover : oppColor);
   } else if (moverBot) {
