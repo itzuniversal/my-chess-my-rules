@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
+<meta name="app-version" content="20261213223404">
 <style>
   :root {
     color-scheme: dark;
@@ -199,6 +200,8 @@
     opacity: 0; pointer-events: none; transition: opacity .2s, transform .25s cubic-bezier(.2,1.2,.3,1);
   }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast.sticky { pointer-events: auto; }
+  .toast a { color: var(--accent); font-weight: 700; }
   .toast b { color: var(--accent); }
   /* bot is thinking */
   .player.thinking .pname::after {
@@ -2472,6 +2475,33 @@ $("undoBtn").onclick = () => {
 };
 $("flipBtn").onclick = () => { flipped = !flipped; render(); };
 
+// ---------- staying up to date ----------
+// GitHub Pages lets browsers keep an old copy of the page for 10 minutes. publish.py stamps each upload
+// with a version; if the server has a newer one, load it (fresh, skipping the cache) or offer a refresh.
+const APP_VERSION = (document.querySelector('meta[name="app-version"]') || {}).content || "";
+let updateOffered = false;
+async function checkForUpdate(onLoad) {
+  if (!APP_VERSION || APP_VERSION === "dev" || updateOffered) return;
+  try {
+    const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) return;
+    const { version } = await r.json();
+    if (!version || version === APP_VERSION) return;
+    const url = location.pathname + "?v=" + encodeURIComponent(version) + location.hash;
+    // nothing to lose yet: just load it (once — if we already tried this version, don't loop)
+    const alreadyTried = new URLSearchParams(location.search).get("v") === version;
+    if (onLoad && !game.history.length && !alreadyTried) { location.replace(url); return; }
+    updateOffered = true;
+    stickyToast(`<b>New version ready.</b> <a href="${url}">Refresh</a> to get it.`);
+  } catch (e) {}
+}
+function stickyToast(html) {
+  const t = $("toast");
+  t.innerHTML = html;
+  t.classList.add("show", "sticky");
+  clearTimeout(toastTimer);
+}
+
 // ---------- copy the game as PGN ----------
 function buildPGN() {
   const h = game.history;
@@ -2535,6 +2565,8 @@ preloadPieces();
 game.reset();
 render();
 startEngines();
+checkForUpdate(true);
+setInterval(() => checkForUpdate(false), 60000);
 loadOpenings();
 window.MCMR = { game, legalMoves, applyMove, initialState, toSAN, render, BOTS, startGame, evalCache, classifyMove };
 </script>
