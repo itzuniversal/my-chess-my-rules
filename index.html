@@ -222,18 +222,12 @@
   .evalbar.off { opacity: .35; }
 
   /* ---- move classification badges ---- */
-  .badge {
-    display: inline-grid; place-items: center; flex: none;
-    width: 18px; height: 18px; border-radius: 50%;
-    background: var(--bc); color: #fff;
-    font: 900 10px/1 "Segoe UI", system-ui, sans-serif; letter-spacing: -.6px;
-    box-shadow: 0 1px 2px rgba(0,0,0,.35);
-  }
-  .moves td .badge { vertical-align: -4px; margin-right: 5px; }
+  .badge { display: inline-block; flex: none; width: 20px; height: 20px; user-select: none; -webkit-user-drag: none; }
+  .moves td .badge { vertical-align: -5px; margin-right: 5px; }
   .sq .badge {
-    position: absolute; z-index: 3; top: 2%; right: 2%;
-    width: 36%; height: 36%; font-size: calc(var(--board) / 42);
-    box-shadow: 0 2px 5px rgba(0,0,0,.45); pointer-events: none;
+    position: absolute; z-index: 3; top: -2%; right: -2%;
+    width: 40%; height: 40%; pointer-events: none;
+    filter: drop-shadow(0 2px 3px rgba(0,0,0,.35));
   }
   .feedback {
     display: flex; align-items: center; gap: 8px; padding: 10px 16px;
@@ -1272,19 +1266,25 @@ async function analyzeLoop() {
 }
 
 /* ---------- move classification (chess.com style) ---------- */
+// Icons live in assets/icons/<name>.png; colors are taken from each icon.
 const CLASS_INFO = {
-  brilliant:  { sym: "!!", color: "#26c2a3", text: "is brilliant" },
-  great:      { sym: "!",  color: "#749bbf", text: "is a great move" },
-  best:       { sym: "★",  color: "#81b64c", text: "is best" },
-  book:       { sym: `<svg viewBox="0 0 24 24" width="64%" height="64%" aria-hidden="true"><path fill="#fff" d="M2 5.5C5 4 8.5 4 11.3 6v13.5C8.5 17.6 5 17.6 2 19zM22 5.5C19 4 15.5 4 12.7 6v13.5c2.8-1.9 6.3-1.9 9.3-.5z"/></svg>`,
-                color: "#a88865", text: "is a book move" },
-  excellent:  { sym: "✓",  color: "#96bc4b", text: "is excellent" },
-  good:       { sym: "✓",  color: "#95af8a", text: "is good" },
-  inaccuracy: { sym: "?!", color: "#f7c631", text: "is an inaccuracy" },
-  mistake:    { sym: "?",  color: "#ffa459", text: "is a mistake" },
-  blunder:    { sym: "??", color: "#fa412d", text: "is a blunder" },
+  brilliant:   { color: "#26c2a3", label: "Brilliant",   text: "is brilliant" },
+  great:       { color: "#749bbf", label: "Great",       text: "is a great move" },
+  best:        { color: "#81b64c", label: "Best",        text: "is best" },
+  excellent:   { color: "#81b64c", label: "Excellent",   text: "is excellent" },
+  good:        { color: "#95b776", label: "Good",        text: "is good" },
+  book:        { color: "#d5a47d", label: "Book",        text: "is a book move" },
+  forced:      { color: "#81b64c", label: "Forced",      text: "is the only legal move" },
+  interesting: { color: "#7a66f4", label: "Interesting", text: "is an interesting sacrifice" },
+  inaccuracy:  { color: "#f7c631", label: "Inaccuracy",  text: "is an inaccuracy" },
+  mistake:     { color: "#ffa459", label: "Mistake",     text: "is a mistake" },
+  miss:        { color: "#ff7769", label: "Miss",        text: "is a miss" },
+  blunder:     { color: "#fa412d", label: "Blunder",     text: "is a blunder" },
 };
-const badgeHtml = cls => cls ? `<span class="badge" style="--bc:${CLASS_INFO[cls].color}" title="${cls}">${CLASS_INFO[cls].sym}</span>` : "";
+for (const cls in CLASS_INFO) new Image().src = `assets/icons/${cls}.png`;   // preload so badges never flash in
+const badgeHtml = cls => cls
+  ? `<img class="badge" src="assets/icons/${cls}.png" alt="${CLASS_INFO[cls].label}" title="${CLASS_INFO[cls].label}" draggable="false">`
+  : "";
 
 const ATK_VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 function lowestAttacker(b, sq, by) {
@@ -1318,9 +1318,19 @@ function isSacrifice(s, m) {
   return !isAttacked(after, m.to, me) || lowestAttacker(after, m.to, opp) < val;
 }
 
+// How much of the mover's winning chance move i gave away (0..1), or null if not analysed yet.
+function moveLoss(i) {
+  const h = game.history[i];
+  if (!h) return null;
+  const e0 = evalAt(i), e1 = evalAt(i + 1);
+  if (!e0 || !e1) return null;
+  return Math.max(0, winFor(e0.cp, h.state.turn) - winFor(e1.cp, h.state.turn));
+}
+
 function classifyMove(i) {
   const h = game.history[i];
   if (!h) return null;
+  if (legalMoves(h.state).length === 1) return "forced";   // no choice at all
   const e0 = evalAt(i), e1 = evalAt(i + 1);
   if (!e0 || !e1) return null;
   const mover = h.state.turn;
@@ -1332,9 +1342,21 @@ function classifyMove(i) {
     : loss <= 0.05 ? "good"
     : loss <= 0.10 ? "inaccuracy"
     : loss <= 0.20 ? "mistake" : "blunder";
-  if (i < 8 && loss <= 0.10 && Math.abs(e1.cp) < 90000) return "book";   // never call a mate "book"   // reasonable opening moves, like chess.com's "Book"
-  if ((cls === "best" || cls === "excellent") && w1 >= 0.45 && w0 < 0.98 && isSacrifice(h.state, h.move)) return "brilliant";
+  // Book: reasonable opening moves while the game is still a normal opening (no big errors yet, roughly level)
+  if (i < 8 && loss <= 0.10 && Math.abs(e1.cp) < 150) {
+    let theory = true;
+    for (let j = 0; j < i && theory; j++) { const l = moveLoss(j); theory = l != null && l <= 0.10; }
+    if (theory) return "book";
+  }
+  const sac = isSacrifice(h.state, h.move);
+  if ((cls === "best" || cls === "excellent") && w1 >= 0.45 && w0 < 0.98 && sac) return "brilliant";
   if (isBest && e0.cp2 != null && w0 - winFor(e0.cp2, mover) >= 0.15 && w1 >= 0.4) return "great";
+  // Miss: the opponent just made a real mistake and this move gave most of that gift back
+  // (a blunder stays a blunder)
+  const prevLoss = i > 0 ? moveLoss(i - 1) : null;
+  if ((cls === "inaccuracy" || cls === "mistake") && prevLoss != null && prevLoss >= 0.10 && loss >= prevLoss * 0.5) return "miss";
+  // Interesting: gives up material for play, without being clearly best
+  if ((cls === "good" || cls === "inaccuracy") && sac && w1 >= 0.3) return "interesting";
   return cls;
 }
 
@@ -1695,7 +1717,7 @@ function commentOnRatings() {
       if (cls === "brilliant") say("userBrilliant", 2);
       else if (cls === "great") say("userGreat", 2, 0.7);
       else if (cls === "blunder") say("userBlunder", 2);
-      else if (cls === "mistake") say("userBlunder", 1, 0.4);
+      else if (cls === "mistake" || cls === "miss") say("userBlunder", 1, 0.4);
     } else if (mode.bot.worst && cls === "blunder") {
       say("myBlunder", 1, 0.45);
     }
