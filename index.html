@@ -1048,31 +1048,46 @@ function runPremove() {
    Two engines: one analyses every position (eval bar + move labels),
    one plays for the bots.
    ====================================================================== */
-// Stockfish 19 (NNUE "lite" net), compiled to plain JavaScript so it runs anywhere without extra files.
-const SF_URL = "https://unpkg.com/stockfish@19.0.2/bin/stockfish-19-asm.js";
+// Two builds of Stockfish 19 from the official stockfish.js package:
+//  - lite: small net compiled to plain JavaScript. Starts in about a second and runs anywhere.
+//  - full: the full NNUE net in WebAssembly (about 97 MB, cached by the browser after the first visit),
+//          roughly 10x faster. The game starts on lite and switches to full as soon as it has loaded.
+const SF_BASE = "https://unpkg.com/stockfish@19.0.2/bin/";
+const SF_BUILDS = {
+  lite: { js: SF_BASE + "stockfish-19-asm.js", timeout: 20000 },
+  full: { js: SF_BASE + "stockfish-19-single.js", wasm: SF_BASE + "stockfish-19-single.wasm", timeout: 240000 },
+};
 const uciOf = m => sqName(m.from) + sqName(m.to) + (m.promo || "");
 
 class Engine {
-  constructor() {
-    this.failed = false; this.ready = false;
+  constructor(build = "lite") {
+    this.build = build; this.full = build === "full";
+    this.failed = false; this.ready = false; this.name = "Stockfish 19";
     this.listeners = new Set();
     this.queue = Promise.resolve();
+    const b = SF_BUILDS[build];
     try {
-      const blob = new Blob([`importScripts(${JSON.stringify(SF_URL)});`], { type: "text/javascript" });
-      this.w = new Worker(URL.createObjectURL(blob));
+      const blob = new Blob([`importScripts(${JSON.stringify(b.js)});`], { type: "text/javascript" });
+      // the full build reads its .wasm address from the worker URL's #hash
+      this.w = new Worker(URL.createObjectURL(blob) + (b.wasm ? "#" + encodeURIComponent(b.wasm) : ""));
     } catch (e) { this.fail(); return; }
+    this.readyPromise = new Promise(res => { this.markReady = res; });
     this.w.onmessage = e => {
-      const line = String(e.data);
-      if (line === "uciok") { this.ready = true; onEngineStatus(); }
+      if (typeof e.data !== "string") return;   // download progress messages
+      const line = e.data;
+      if (line.startsWith("id name ")) this.name = line.slice(8);
+      if (line === "uciok") { this.ready = true; this.markReady(true); onEngineStatus(); }
       for (const l of [...this.listeners]) l(line);
     };
     this.w.onerror = () => this.fail();
     this.send("uci");
-    setTimeout(() => { if (!this.ready) this.fail(); }, 20000);
+    setTimeout(() => { if (!this.ready) this.fail(); }, b.timeout);
   }
+  terminate() { if (this.w) this.w.terminate(); }
   fail() {
     if (this.failed) return;
     this.failed = true;
+    if (this.markReady) this.markReady(false);
     for (const l of [...this.listeners]) l("bestmove (none)");
     onEngineStatus();
   }
@@ -1157,13 +1172,37 @@ let engineFallback = false;
 function useBrowserEngines() {
   if (engineFallback) return;
   engineFallback = true;
-  analyst = new Engine();
-  player = new Engine();
+  analyst = new Engine("lite");
+  player = new Engine("lite");
   onEngineStatus();
+  upgradeToFull();
 }
+
+// Load the full Stockfish 19 in the background, then swap it in for the lite engines.
+let fullLoading = false;
+async function upgradeToFull() {
+  if (fullLoading || typeof WebAssembly !== "object") return;
+  fullLoading = true; onEngineStatus();
+  const swap = (oldEng, newEng) => {
+    // let any search already running on the old engine finish, then shut it down
+    oldEng.queue.then(() => setTimeout(() => oldEng.terminate(), 2000));
+    return newEng;
+  };
+  const a = new Engine("full");
+  if (!(await a.readyPromise)) { fullLoading = false; a.terminate(); onEngineStatus(); return; }   // stay on lite
+  if (analyst && !analyst.remote) analyst = swap(analyst, a);
+  const p = new Engine("full");   // second copy comes from the browser cache
+  if (await p.readyPromise) { if (player && !player.remote) player = swap(player, p); }
+  else p.terminate();
+  fullLoading = false;
+  onEngineStatus();
+  analyzeLoop();
+}
+
 const engineLabel = () => !analyst ? "Stockfish"
   : analyst.remote ? `${analyst.name} on the server`
-  : `Stockfish 19 Lite in your browser${engineFallback && SERVER_URL ? " (server unreachable)" : ""}`;
+  : analyst.full ? "Stockfish 19 (full strength) in your browser"
+  : `Stockfish 19 Lite in your browser${fullLoading ? ", loading the full engine…" : ""}${engineFallback && SERVER_URL ? " (server unreachable)" : ""}`;
 
 // side-to-move score -> a single number from White's point of view (mates = ±100000)
 function whiteCp(score, turn) {
@@ -1192,8 +1231,8 @@ function onEngineStatus() {
 }
 
 /* ---------- live analysis ---------- */
-const ANALYSIS_DEPTH = 14;          // browser engine
-const REMOTE_ANALYSIS_DEPTH = 18;   // server engine (full strength)
+const ANALYSIS_DEPTH = 14;          // lite engine
+const REMOTE_ANALYSIS_DEPTH = 18;   // full-strength engine (browser or server)
 const evalCache = new Map();   // "e2e4 e7e5 ..." -> { cp, best, cp2 } (cp from White's side)
 const keyAt = ply => game.history.slice(0, ply).map(h => uciOf(h.move)).join(" ");
 const stateAt = ply => ply >= game.history.length ? game.state : game.history[ply].state;
@@ -1216,7 +1255,7 @@ async function analyzeLoop() {
         evalCache.set(key, { cp: inCheck(s) ? (s.turn === "w" ? -100000 : 100000) : 0, best: null, cp2: null, over: true });
       } else {
         const eng = analyst;
-        const res = await eng.search({ moves: key, depth: eng.remote ? REMOTE_ANALYSIS_DEPTH : ANALYSIS_DEPTH, multipv: 2 });
+        const res = await eng.search({ moves: key, depth: eng.remote || eng.full ? REMOTE_ANALYSIS_DEPTH : ANALYSIS_DEPTH, multipv: 2 });
         if (eng !== analyst) continue;   // switched engines mid-search: redo this position
         if (!res) break;
         const l1 = res.lines[1], l2 = res.lines[2];
@@ -1384,7 +1423,7 @@ async function chooseBotMove(bot) {
   if (!player || player.failed) return moves[Math.floor(Math.random() * moves.length)];
   if (bot.worst) {
     // worstfish: score every legal move, then pick the lowest
-    const res = await player.search({ moves: key, depth: player.remote ? 10 : 6, multipv: Math.min(256, moves.length), skill: 20 });
+    const res = await player.search({ moves: key, depth: player.remote || player.full ? 10 : 6, multipv: Math.min(256, moves.length), skill: 20 });
     if (!res) return moves[Math.floor(Math.random() * moves.length)];
     const val = sc => sc.mate != null ? (sc.mate > 0 ? 100000 - sc.mate : -100000 - sc.mate) : sc.cp;
     const scored = Object.values(res.lines).map(l => ({ uci: l.pv[0], v: val(l.score) }));
