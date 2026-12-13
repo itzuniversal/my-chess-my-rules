@@ -1110,6 +1110,7 @@ function queuePremove(from, to) {
   selected = -1; selPremove = false;
   playSound("premove");
   render();
+  runPremove();   // if it's already this side's turn (the opponent moved mid-gesture), play it now
 }
 
 function cancelPremoves() {
@@ -1672,7 +1673,11 @@ async function maybeBotMove() {
   try { move = await chooseBotMove(mode.bot); } finally { botThinking = false; }
   const wait = Math.max(0, 450 - (performance.now() - t0));   // don't reply instantly
   setTimeout(() => {
-    if (token !== botToken || game.history.length !== ply || game.result || !move) { renderStatus(); return; }
+    if (token !== botToken || game.history.length !== ply || game.result || !move) {
+      renderStatus();
+      maybeBotMove();   // the position changed while it was thinking (undo, new game): think again if it's still its turn
+      return;
+    }
     commit(move);
   }, wait);
 }
@@ -2175,7 +2180,7 @@ function commit(m, opts = {}) {
   }
   if (game.result && game.result.winner && (!mode.bot || game.result.winner === mode.human)) setTimeout(confetti, 200);
   if (game.result) {
-    if (san.includes("#")) { playSound("check"); playSound("gameEnd", 0.15); }  // checkmate = check + game end
+    if (san.includes("#")) { playSound("check"); playSound("gameEnd"); }   // checkmate = check + game end, played together
     else playSound(game.result.winner ? "gameEnd" : "gameDraw");
     setTimeout(showEnd, 350);
   }
@@ -2204,6 +2209,7 @@ function askPromotion(options) {
 }
 
 function showEnd() {
+  if (!game.result) return;   // the game was undone or restarted before the popup appeared
   let title = game.result.title;
   if (mode.bot && game.result.winner) title = game.result.winner === mode.human ? "You Won!" : `${mode.bot.name} Won`;
   $("endTitle").textContent = title;
@@ -2237,7 +2243,7 @@ boardEl.addEventListener("pointerdown", e => {
     const isPremove = colorOf(p) !== turn;
     drag = { from: sq, piece: p, premove: isPremove, startX: e.clientX, startY: e.clientY, moved: false, wasSelected: selected === sq, ghost: null };
     selected = sq; selPremove = isPremove;
-    boardEl.setPointerCapture(e.pointerId);
+    try { boardEl.setPointerCapture(e.pointerId); } catch (err) {}
     render();
   } else if (selected >= 0) {
     selected = -1; selPremove = false;
@@ -2296,7 +2302,9 @@ const endDrag = e => {
   if (d.moved) {
     const to = sqFromPoint(e.clientX, e.clientY);
     if (to >= 0 && to !== d.from) {
-      if (d.premove) {
+      // picked up as a premove, but the opponent has moved since: it's a normal move now
+      const nowMyTurn = d.premove && !premoves.length && colorOf(game.state.board[d.from]) === game.state.turn;
+      if (d.premove && !nowMyTurn) {
         if (premoveTargets(premoves.length ? premoveBoard() : game.state.board, d.from).includes(to)) { queuePremove(d.from, to); return; }
       } else {
         dropInProgress = true;
