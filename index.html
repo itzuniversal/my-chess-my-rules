@@ -74,7 +74,7 @@
   .sq.last.d, .sq.sel.d { background: #b9ca43; }
   .sq.check::before {
     content: ""; position: absolute; inset: 0; pointer-events: none;
-    background: radial-gradient(ellipse at center, #ff0000 0%, #e70000 25%, rgba(169,0,0,0) 89%, rgba(158,0,0,0) 100%);
+    background: rgba(229, 60, 75, .52);   /* chess.com's check square (matches #e89089 on a light square) */
   }
   .sq.hover { box-shadow: inset 0 0 0 4px rgba(255,255,255,.65); }
   /* queued premoves: red from/to squares, drawn over any board theme */
@@ -2241,15 +2241,32 @@ boardEl.addEventListener("pointermove", e => {
     boardEl.classList.add("dragging");
     setLift(-1);
     drag.ghost = pieceEl(drag.piece);
+    tilt.cur = 0; tilt.target = 0; tilt.lastX = e.clientX; tilt.lastT = performance.now();
+    if (!tilt.raf) tilt.raf = requestAnimationFrame(tiltLoop);
     drag.ghost.classList.add("ghost");
     document.body.appendChild(drag.ghost);
   }
+  // lean the piece into the direction you're moving it, like chess.com
+  const now = performance.now(), dt = Math.max(8, now - tilt.lastT);
+  const vx = (e.clientX - tilt.lastX) / dt;   // px per ms
+  tilt.target = Math.max(-22, Math.min(22, tilt.target * .5 + vx * 9));
+  tilt.lastX = e.clientX; tilt.lastT = now;
   drag.ghost.style.left = e.clientX + "px";
   drag.ghost.style.top = e.clientY + "px";
   const h = sqFromPoint(e.clientX, e.clientY);
   if (h !== hoverSq) { hoverSq = h; render(); }
 });
 
+// Drag tilt: a small spring that eases the lean in, and back to upright when you stop moving
+const tilt = { cur: 0, target: 0, lastX: 0, lastT: 0, raf: 0 };
+function tiltLoop() {
+  if (!drag || !drag.ghost) { tilt.raf = 0; return; }
+  tilt.target *= .86;                               // let go of the lean when the mouse stops
+  tilt.cur += (tilt.target - tilt.cur) * .22;
+  const img = drag.ghost.tagName === "IMG";
+  drag.ghost.style.transform = `translate(-50%, ${img ? "-50%" : "-55%"}) scale(${img ? 1.08 : 1}) rotate(${tilt.cur.toFixed(2)}deg)`;
+  tilt.raf = requestAnimationFrame(tiltLoop);
+}
 const endDrag = e => {
   if (!drag) return;
   const d = drag;
