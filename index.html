@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
-<meta name="app-version" content="20261214193858">
+<meta name="app-version" content="20261214201559">
 <style>
   :root {
     color-scheme: dark;
@@ -478,6 +478,59 @@
   @media (prefers-reduced-motion: reduce) {
     .bubble, .sq .badge.pop, .overlay.show .modal, .theme-modal.show .theme-box, .cap-burst { animation: none; transition: none; }
   }
+
+  /* ---------- Game Review ---------- */
+  .review { position: fixed; inset: 0; z-index: 90; background: rgba(20,19,17,.96); display: flex; gap: 18px; align-items: center; justify-content: center; padding: 18px; box-sizing: border-box; }
+  .review[hidden] { display: none; }
+  .rv-boardwrap { display: flex; gap: 8px; align-items: stretch; }
+  .rv-evalbar { width: 22px; border-radius: 4px; background: #403d39; position: relative; overflow: hidden; }
+  .rv-evalbar .rv-fill { position: absolute; left: 0; right: 0; bottom: 0; background: #f2f2f2; transition: height .3s ease; }
+  .rv-evalbar.flip .rv-fill { bottom: auto; top: 0; }
+  .rv-board { --board: min(86vh, calc(100vw - 460px)); background-size: 100% 100%; }
+  .rv-board .rv-tint { position: absolute; inset: 0; opacity: .5; pointer-events: none; }
+  .rv-panel { width: 380px; max-height: 92vh; display: flex; flex-direction: column; background: var(--panel); border-radius: 10px; overflow: hidden; }
+  .rv-head { display: flex; align-items: center; padding: 12px 16px; background: var(--panel-2); }
+  .rv-head h2 { margin: 0; font-size: 18px; flex: 1; display: flex; align-items: center; gap: 8px; }
+  .rv-head h2 img { width: 22px; height: 22px; }
+  .rv-head button { flex: none; width: auto; padding: 6px 12px; }
+  .rv-body { overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+  .rv-loading { text-align: center; padding: 30px 10px; color: var(--muted); }
+  .rv-loading .bar { height: 6px; background: #3a3835; border-radius: 3px; margin-top: 12px; overflow: hidden; }
+  .rv-loading .bar > div { height: 100%; background: var(--accent); width: 0; transition: width .25s; }
+  .rv-players { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .rv-player { background: var(--panel-2); border-radius: 8px; padding: 10px; text-align: center; }
+  .rv-player .nm { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rv-player .acc { font-size: 28px; font-weight: 800; margin-top: 4px; }
+  .rv-player .accl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+  .rv-player.w .acc { color: #fff; }
+  .rv-player.b .acc { color: #c9c6c1; }
+  .rv-graph { position: relative; height: 90px; border-radius: 6px; overflow: hidden; background: #403d39; cursor: pointer; }
+  .rv-graph svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .rv-graph .dot { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; border: 1.5px solid #1f1e1b; pointer-events: none; }
+  .rv-graph .now { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); pointer-events: none; }
+  .rv-explain { background: var(--panel-2); border-radius: 8px; padding: 10px 12px; min-height: 44px; display: flex; gap: 10px; align-items: center; font-size: 14px; }
+  .rv-explain .badge { width: 28px; height: 28px; flex: none; }
+  .rv-explain .sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .rv-explain .ev { margin-left: auto; font-weight: 700; color: var(--muted); font-size: 13px; }
+  .rv-counts { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .rv-counts td { padding: 4px 6px; }
+  .rv-counts td.n { width: 40px; text-align: center; font-weight: 800; font-size: 15px; }
+  .rv-counts td.lbl { display: flex; align-items: center; gap: 8px; justify-content: center; }
+  .rv-counts td.lbl img { width: 20px; height: 20px; }
+  .rv-moves { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .rv-moves td { padding: 4px 6px; cursor: pointer; border-radius: 4px; white-space: nowrap; }
+  .rv-moves td.num { color: var(--muted); width: 34px; cursor: default; }
+  .rv-moves td img { width: 15px; height: 15px; vertical-align: -3px; margin-right: 4px; }
+  .rv-moves td.cur { background: #4b4845; }
+  .rv-moves td:not(.num):hover { background: #3a3835; }
+  .rv-nav { display: flex; gap: 8px; padding: 10px 14px; background: var(--panel-2); }
+  .rv-nav button { flex: 1; font-size: 18px; padding: 8px 0; }
+  .moves-head .rv-open { margin-right: 6px; }
+  @media (max-width: 900px) {
+    .review { flex-direction: column; overflow-y: auto; justify-content: flex-start; }
+    .rv-board { --board: min(92vw, 60vh); }
+    .rv-panel { width: min(560px, 96vw); max-height: none; }
+  }
 </style>
 </head>
 <body>
@@ -500,7 +553,8 @@
         <h2 id="endTitle"></h2>
         <p id="endReason"></p>
         <div class="controls" style="background:none;padding:0">
-          <button class="primary" id="endNew">New Game</button>
+          <button class="primary" id="endReview">★ Game Review</button>
+          <button id="endNew">New Game</button>
           <button id="endClose">View Board</button>
         </div>
       </div>
@@ -521,13 +575,28 @@
     </div>
   </div>
   <div class="feedback" id="feedback"><span class="muted">Loading Stockfish…</span></div>
-  <div class="moves-head"><span>Moves</span><button id="copyBtn" title="Copy this game as PGN">⧉ Copy game</button></div>
+  <div class="moves-head"><span>Moves</span><button id="reviewBtn" class="rv-open" title="Review this game (R)">★ Review</button><button id="copyBtn" title="Copy this game as PGN">⧉ Copy game</button></div>
   <div class="moves" id="moves"><table><tbody id="moveBody"></tbody></table></div>
   <div class="controls">
     <button id="undoBtn" title="Take back (Ctrl+Z)">↶ Undo</button>
     <button id="flipBtn" title="Flip board (F)">⇅ Flip</button>
     <button id="themeBtn" title="Change board and pieces (T)">Theme</button>
     <button class="primary" id="newBtn">New Game</button>
+  </div>
+</div>
+
+<div class="review" id="review" hidden>
+  <div class="rv-boardwrap">
+    <div class="rv-evalbar" id="rvEval"><div class="rv-fill" id="rvFill"></div></div>
+    <div class="board rv-board" id="rvBoard"><svg class="arrows" id="rvArrows" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+  </div>
+  <div class="rv-panel">
+    <div class="rv-head"><h2><img src="assets/icons/brilliant.png" alt="">Game Review</h2><button id="rvClose" title="Close (Esc)">✕</button></div>
+    <div class="rv-body" id="rvBody"></div>
+    <div class="rv-nav">
+      <button id="rvFirst" title="Start (Home)">⏮</button><button id="rvPrev" title="Back (←)">◀</button>
+      <button id="rvNext" title="Forward (→)">▶</button><button id="rvLast" title="End (End)">⏭</button>
+    </div>
   </div>
 </div>
 
@@ -2257,6 +2326,7 @@ function openPlayModal() {
 function startGame(bot, humanColor, matchBots) {
   $("playModal").classList.remove("show");
   $("endOverlay").classList.remove("show");
+  if (rv.open) closeReview();
   $("promoOverlay").classList.remove("show");
   stopBot();
   const plan = Math.random() < .5 ? "vienna" : "london";
@@ -2700,8 +2770,7 @@ function checkMateEverywhere() {
 }
 
 // chess.com-style arrows (L-shaped for knight moves), on a layer above the pieces
-function drawArrows(list) {
-  const svg = $("arrows");
+function drawArrows(list, svg = $("arrows")) {
   if (!svg) return;
   const pt = sq => { const [x, y] = cellXY(sq); return [x + .5, y + .5]; };
   let html = "";
@@ -4083,7 +4152,193 @@ $("copyBtn").onclick = async () => {
   }
   toast(`<b>Copied!</b> Paste it anywhere: chess.com analysis, lichess, a chat.`);
 };
+
+/* ======================================================================
+   GAME REVIEW: accuracy, move counts, eval graph, and every move explained
+   ====================================================================== */
+const REVIEW_ORDER = ["brilliant", "great", "best", "excellent", "good", "book", "interesting", "forced", "inaccuracy", "mistake", "miss", "blunder"];
+const rv = { open: false, ply: 0, n: 0, ready: false, timer: 0 };
+// win chance for the side that moved, 0-100 (the standard curve lichess uses for accuracy)
+const rvWin = (cp, color) => {
+  const w = Math.abs(cp) >= 90000 ? (cp > 0 ? 100 : 0) : 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
+  return color === "w" ? w : 100 - w;
+};
+const rvName = c => { const b = botFor(c); return b ? b.name : isBotGame() ? "You" : c === "w" ? "White" : "Black"; };
+function openReview() {
+  if (!game.history.length) { toast("Play some moves first, then review them."); return; }
+  rv.open = true; rv.n = game.history.length; rv.ply = 0; rv.ready = false;
+  $("endOverlay").classList.remove("show");
+  const el = $("review");
+  el.hidden = false;
+  const rb = $("rvBoard");
+  rb.classList.toggle("themed", !!theme.board);
+  rb.style.backgroundImage = theme.board ? `url("${boardUrl(theme.board)}")` : "";
+  for (const v of ["--coord-l", "--coord-d"]) rb.style.setProperty(v, boardEl.style.getPropertyValue(v));
+  $("rvEval").classList.toggle("flip", flipped);
+  rvWait();
+}
+function closeReview() {
+  rv.open = false; clearTimeout(rv.timer);
+  $("review").hidden = true;
+}
+// every position needs Stockfish's eval first
+function rvWait() {
+  if (!rv.open) return;
+  const total = rv.n + 1;
+  let done = 0;
+  for (let i = 0; i <= rv.n; i++) if (evalAt(i)) done++;
+  if (!enginesOk()) { $("rvBody").innerHTML = `<div class="rv-loading">Stockfish isn't running, so this game can't be reviewed.</div>`; return; }
+  if (done < total) {
+    $("rvBody").innerHTML = `<div class="rv-loading">Reviewing the game… ${done} / ${total}<div class="bar"><div style="width:${(done / total * 100).toFixed(0)}%"></div></div></div>`;
+    rvRenderBoard();
+    analyzeLoop();
+    rv.timer = setTimeout(rvWait, 300);
+    return;
+  }
+  rv.ready = true;
+  rvRender();
+}
+function rvAccuracy(color) {
+  const accs = [];
+  for (let i = 0; i < rv.n; i++) {
+    const h = game.history[i];
+    if (h.state.turn !== color) continue;
+    const a = evalAt(i), b = evalAt(i + 1);
+    if (!a || !b) continue;
+    const drop = Math.max(0, rvWin(a.cp, color) - rvWin(b.cp, color));
+    accs.push(Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * drop) - 3.1669)));
+  }
+  if (!accs.length) return null;
+  const mean = accs.reduce((s, x) => s + x, 0) / accs.length;
+  const harmonic = accs.length / accs.reduce((s, x) => s + 1 / Math.max(x, 1), 0);
+  return (mean + harmonic) / 2;   // a few big mistakes hurt more than an average would show
+}
+function rvRender() {
+  if (!rv.open) return;
+  const counts = { w: {}, b: {} };
+  for (let i = 0; i < rv.n; i++) { const c = classifyMove(i); const side = game.history[i].state.turn; if (c) counts[side][c] = (counts[side][c] || 0) + 1; }
+  const accW = rvAccuracy("w"), accB = rvAccuracy("b");
+  const shownOrder = REVIEW_ORDER.filter(c => !["interesting", "forced"].includes(c) || counts.w[c] || counts.b[c]);
+  const rows = shownOrder.map(c => `<tr><td class="n" style="color:${CLASS_INFO[c].color}">${counts.w[c] || 0}</td><td class="lbl"><img src="assets/icons/${c}.png" alt="">${CLASS_INFO[c].label}</td><td class="n" style="color:${CLASS_INFO[c].color}">${counts.b[c] || 0}</td></tr>`).join("");
+  let moves = "";
+  for (let i = 0; i < rv.n; i += 2) {
+    const cell = j => j < rv.n ? `<td data-ply="${j + 1}">${badgeHtml(classifyMove(j))}${game.history[j].san}</td>` : "<td></td>";
+    moves += `<tr><td class="num">${i / 2 + 1}.</td>${cell(i)}${cell(i + 1)}</tr>`;
+  }
+  const body = $("rvBody");
+  body.innerHTML = `
+    <div class="rv-players">
+      <div class="rv-player w"><div class="nm"></div><div class="acc">${accW == null ? "-" : accW.toFixed(1)}</div><div class="accl">Accuracy</div></div>
+      <div class="rv-player b"><div class="nm"></div><div class="acc">${accB == null ? "-" : accB.toFixed(1)}</div><div class="accl">Accuracy</div></div>
+    </div>
+    <div class="rv-graph" id="rvGraph"></div>
+    <div class="rv-explain" id="rvExplain"></div>
+    <table class="rv-counts">${rows}</table>
+    <table class="rv-moves" id="rvMoves">${moves}</table>`;
+  body.querySelector(".rv-player.w .nm").textContent = "⚪ " + rvName("w");
+  body.querySelector(".rv-player.b .nm").textContent = "⚫ " + rvName("b");
+  rvGraph();
+  $("rvGraph").onclick = e => { const r = e.currentTarget.getBoundingClientRect(); rvGo(Math.round((e.clientX - r.left) / r.width * rv.n)); };
+  $("rvMoves").onclick = e => { const td = e.target.closest("td[data-ply]"); if (td) rvGo(+td.dataset.ply); };
+  rvGo(rv.ply);
+}
+function rvGraph() {
+  const g = $("rvGraph");
+  const N = Math.max(1, rv.n);
+  const pts = [];
+  for (let i = 0; i <= rv.n; i++) { const e = evalAt(i); pts.push([i / N * 100, 100 - (e ? rvWin(e.cp, "w") : 50)]); }
+  const area = `0,100 ${pts.map(p => p.map(v => v.toFixed(2)).join(",")).join(" ")} 100,100`;
+  let dots = "";
+  for (let i = 0; i < rv.n; i++) {
+    const c = classifyMove(i);
+    if (!["brilliant", "great", "miss", "mistake", "blunder"].includes(c)) continue;
+    const [x, y] = pts[i + 1];
+    dots += `<span class="dot" style="left:${x}%;top:${y}%;background:${CLASS_INFO[c].color}"></span>`;
+  }
+  g.innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none"><polygon points="${area}" fill="#f2f2f2"/><line x1="0" y1="50" x2="100" y2="50" stroke="#8a8783" stroke-width=".6" vector-effect="non-scaling-stroke" stroke-dasharray="3 3"/></svg>${dots}<div class="now" id="rvNow"></div>`;
+}
+function rvGo(ply) {
+  rv.ply = Math.max(0, Math.min(rv.n, ply));
+  rvRenderBoard();
+  if (!rv.ready) return;
+  const now = $("rvNow"); if (now) now.style.left = (rv.ply / Math.max(1, rv.n) * 100) + "%";
+  document.querySelectorAll("#rvMoves td.cur").forEach(td => td.classList.remove("cur"));
+  const cur = document.querySelector(`#rvMoves td[data-ply="${rv.ply}"]`);
+  if (cur) { cur.classList.add("cur"); cur.scrollIntoView({ block: "nearest" }); }
+  // what happened on this move
+  const ex = $("rvExplain");
+  const e = evalAt(rv.ply);
+  const evTxt = !e ? "" : e.over ? (e.cp === 0 ? "½-½" : e.cp > 0 ? "1-0" : "0-1") : fmtEval(e.cp);
+  if (rv.ply === 0) {
+    ex.innerHTML = `<span>Starting position. Use ◀ ▶ or the arrow keys to step through the game.</span><span class="ev">${evTxt}</span>`;
+    return;
+  }
+  const i = rv.ply - 1, h = game.history[i], cls = classifyMove(i), info = cls && CLASS_INFO[cls];
+  const who = rvName(h.state.turn);
+  let sub = `${who} · move ${Math.floor(i / 2) + 1}`;
+  const e0 = evalAt(i);
+  if (e0 && e0.best && e0.best !== uciOf(h.move) && !["best", "brilliant", "great", "book", "forced"].includes(cls)) {
+    const legal = legalMoves(h.state), bm = legal.find(m => uciOf(m) === e0.best);
+    if (bm) sub = `Best was <b style="color:#81b64c">${toSAN(h.state, bm, legal)}</b> · ` + sub;
+  }
+  ex.innerHTML = `${badgeHtml(cls)}<div><div><b style="color:${info ? info.color : "inherit"}">${h.san}</b> ${info ? info.text : ""}</div><div class="sub">${sub}</div></div><span class="ev">${evTxt}</span>`;
+}
+function rvRenderBoard() {
+  const rb = $("rvBoard");
+  rb.querySelectorAll(".sq").forEach(n => n.remove());
+  const s = stateAt(rv.ply), mv = rv.ply > 0 ? game.history[rv.ply - 1].move : null;
+  const cls = rv.ready && rv.ply > 0 ? classifyMove(rv.ply - 1) : null;
+  const frag = document.createDocumentFragment();
+  for (let v = 0; v < 64; v++) {
+    const sq = flipped ? 63 - v : v, r = sq >> 3, f = sq & 7;
+    const d = document.createElement("div");
+    d.className = "sq " + ((r + f) % 2 ? "d" : "l");
+    if (mv && (sq === mv.from || sq === mv.to)) {
+      if (cls) { const t = document.createElement("div"); t.className = "rv-tint"; t.style.background = CLASS_INFO[cls].color; d.appendChild(t); }
+      else d.classList.add("last");
+    }
+    const vr = v >> 3, vf = v & 7;
+    if (vf === 0) { const c = document.createElement("span"); c.className = "coord rank"; c.textContent = 8 - r; d.appendChild(c); }
+    if (vr === 7) { const c = document.createElement("span"); c.className = "coord file"; c.textContent = FILES[f]; d.appendChild(c); }
+    if (s.board[sq]) d.appendChild(pieceEl(s.board[sq]));
+    if (mv && sq === mv.to && cls) d.insertAdjacentHTML("beforeend", badgeHtml(cls));
+    frag.appendChild(d);
+  }
+  rb.insertBefore(frag, rb.firstChild);
+  // the best move, when something better was there
+  const arrows = [];
+  if (rv.ready && rv.ply > 0) {
+    const h = game.history[rv.ply - 1], e0 = evalAt(rv.ply - 1);
+    if (e0 && e0.best && e0.best !== uciOf(h.move) && !["best", "brilliant", "great", "book", "forced"].includes(cls)) {
+      const bm = legalMoves(h.state).find(m => uciOf(m) === e0.best);
+      if (bm) arrows.push({ m: bm, c: "rgba(129,182,76,.85)" });
+    }
+  }
+  drawArrows(arrows, $("rvArrows"));
+  const e = evalAt(rv.ply);
+  $("rvFill").style.height = (e ? rvWin(e.cp, "w") : 50) + "%";
+}
+$("reviewBtn").onclick = openReview;
+$("endReview").onclick = openReview;
+$("rvClose").onclick = closeReview;
+$("rvFirst").onclick = () => rvGo(0);
+$("rvPrev").onclick = () => rvGo(rv.ply - 1);
+$("rvNext").onclick = () => rvGo(rv.ply + 1);
+$("rvLast").onclick = () => rvGo(rv.n);
+
 document.addEventListener("keydown", e => {
+  if (rv.open) {
+    const k = e.key;
+    if (k === "ArrowLeft") rvGo(rv.ply - 1);
+    else if (k === "ArrowRight") rvGo(rv.ply + 1);
+    else if (k === "Home" || k === "ArrowUp") rvGo(0);
+    else if (k === "End" || k === "ArrowDown") rvGo(rv.n);
+    else if (k === "Escape") closeReview();
+    else return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    return;
+  }
+  if ((e.key === "r" || e.key === "R") && !e.ctrlKey && !e.metaKey && !e.altKey && !/input|textarea|select/i.test(document.activeElement.tagName)) { openReview(); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); $("undoBtn").click(); }
   else if (e.key.toLowerCase() === "f" && !e.ctrlKey) $("flipBtn").click();
   else if (e.key.toLowerCase() === "t" && !e.ctrlKey) $("themeBtn").click();
