@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
-<meta name="app-version" content="20261214010819">
+<meta name="app-version" content="20261214012241">
 <style>
   :root {
     color-scheme: dark;
@@ -1843,9 +1843,9 @@ async function chooseBotMove(bot) {
 // winning without it) and plays a qualifying sacrifice whenever there is one. Otherwise he goes for
 // the sharpest good move (checks, captures, pieces heading at the enemy king) so sacrifices show up.
 async function farmBrilliant(key, moves) {
-  const s = game.state, me = s.turn;
+  const s = game.state, me = s.turn, t0 = performance.now(), budget = 2600;
   const val = sc => sc.mate != null ? (sc.mate > 0 ? 100000 - sc.mate : -100000 - sc.mate) : sc.cp;
-  // his moves in a position, best first, with his winning chances (expected points at his rating)
+  // a position's moves, best first, with the mover's expected points (at the mover's rating)
   async function rank(state, keyStr, depth, n) {
     const legal = legalMoves(state);
     if (!legal.length) return [];
@@ -1858,7 +1858,7 @@ async function farmBrilliant(key, moves) {
       .map(x => ({ ...x, w: expectedPoints(pov === "w" ? x.v : -x.v, pov) }))
       .sort((a, b) => b.v - a.v);
   }
-  // a move in `cand` that the game will rate Brilliant (same rule as classifyMove)
+  // a move the game will rate Brilliant (same rule as classifyMove)
   function brilliantIn(state, cand) {
     const best = cand[0];
     if (!best) return null;
@@ -1867,64 +1867,63 @@ async function farmBrilliant(key, moves) {
       return alt && isSacrifice(state, c.m) && best.w - c.w <= 0.02 && c.w >= 0.45 && alt.w < 0.86;
     }) || null;
   }
-  const t0 = performance.now();
-  const deep = player.full ? 13 : 9;
-  const cand = await rank(s, key, deep, 14);
+  const play = (state, u) => { const m = legalMoves(state).find(x => uciOf(x) === u); return m ? applyMove(state, m) : null; };
+  // does this move lead to a Brilliant chance 1 or 2 of his moves later (along the expected line)?
+  async function setupDepth(c) {
+    if (c.pv.length < 2) return 0;
+    const s1 = play(s, c.pv[0]), s2 = s1 && play(s1, c.pv[1]);
+    if (!s2) return 0;
+    const k2 = `${key} ${c.pv[0]} ${c.pv[1]}`;
+    const next = await rank(s2, k2, player.full ? 10 : 7, 10);
+    if (brilliantIn(s2, next)) return 1;
+    if (performance.now() - t0 > budget || !next[0] || next[0].pv.length < 2) return 0;
+    const n = next[0], s3 = play(s2, n.pv[0]), s4 = s3 && play(s3, n.pv[1]);
+    if (!s4) return 0;
+    const next2 = await rank(s4, `${k2} ${n.pv[0]} ${n.pv[1]}`, player.full ? 9 : 6, 10);
+    return brilliantIn(s4, next2) ? 2 : 0;
+  }
+  const cand = await rank(s, key, player.full ? 13 : 9, 14);
   if (!cand.length) return moves[Math.floor(Math.random() * moves.length)];
   const best = cand[0];
+  const theirKing = kingSquare(s.board, other(me));
+  const sharpness = c => {
+    const n = applyMove(s, c.m);
+    let a = 0;
+    if (inCheck({ ...n, turn: other(me) })) a += 2;
+    if (s.board[c.m.to]) a += 1.5;
+    if (isSacrifice(s, c.m)) a += 3;
+    const dist = Math.max(Math.abs((c.m.to >> 3) - (theirKing >> 3)), Math.abs((c.m.to & 7) - (theirKing & 7)));
+    return a + Math.max(0, 4 - dist) * .6;
+  };
+
   // 1) a Brilliant right now
   const now = brilliantIn(s, cand);
   if (now) return now.m;
-  // 2) completely winning? Then no sacrifice can count as Brilliant (chess.com's rule), so he hands
-  //    back just enough advantage to get the game into Brilliant range, never below equal,
-  //    picking the sharpest way to do it. Brilliants come first.
-  if (best.w >= 0.86) {
+
+  // 2) completely winning: nothing can be Brilliant (chess.com's rule), so he gives back just enough
+  //    to get the game into Brilliant range, never below equal. Otherwise: near-best moves.
+  const crushing = best.w >= 0.86;
+  let pool;
+  if (crushing) {
     const zone = cand.filter(c => c.w >= 0.52 && c.w < 0.84);
-    const pool = zone.length ? zone : cand.filter(c => c.w >= 0.52).sort((a, b) => a.w - b.w).slice(0, 2);
-    if (pool.length) {
-      const theirKing = kingSquare(s.board, other(me));
-      const sharp = c => {
-        const n = applyMove(s, c.m);
-        let a = 0;
-        if (inCheck({ ...n, turn: other(me) })) a += 2;
-        if (isSacrifice(s, c.m)) a += 3;
-        const dist = Math.max(Math.abs((c.m.to >> 3) - (theirKing >> 3)), Math.abs((c.m.to & 7) - (theirKing & 7)));
-        a += Math.max(0, 4 - dist) * .6;
-        return a + (zone.length ? 0 : -c.w);   // outside the zone: the one closest to it
-      };
-      pool.sort((a, b) => sharp(b) - sharp(a));
-      if (pool[0] !== best) pendingSpice = true;
-      return pool[0].m;
-    }
+    pool = zone.length ? zone : cand.filter(c => c.w >= 0.52).sort((a, b) => a.w - b.w).slice(0, 2);
+  } else {
+    pool = cand.filter(c => best.w - c.w <= 0.06);
   }
-  // 3) a move that sets one up: after the opponent's expected reply, a Brilliant is waiting
-  //    (only the top 2 candidates, and only while he still has time to think)
-  const near = cand.filter(c => best.w - c.w <= 0.06 && c.pv.length >= 2).slice(0, 3);
-  for (const c of near) {
-    if (performance.now() - t0 > 1600) break;
-    const s1 = applyMove(s, c.m);
-    const reply = legalMoves(s1).find(x => uciOf(x) === c.pv[1]);
-    if (!reply) continue;
-    const s2 = applyMove(s1, reply);
-    const next = await rank(s2, `${key} ${c.pv[0]} ${c.pv[1]}`, player.full ? 10 : 7, 8);
-    if (brilliantIn(s2, next)) return c.m;
+  pool.sort((a, b) => sharpness(b) - sharpness(a));
+
+  // 3) plan ahead: a move in the pool that sets up a Brilliant 1-2 moves later
+  for (const c of pool.slice(0, 3)) {
+    if (performance.now() - t0 > budget) break;
+    if (await setupDepth(c)) { if (crushing && c !== best) pendingSpice = true; return c.m; }
   }
+  if (crushing && pool.length) { if (pool[0] !== best) pendingSpice = true; return pool[0].m; }
+
   // 4) a near-best sacrifice still makes things sharp
   const spicy = cand.find(c => isSacrifice(s, c.m) && best.w - c.w <= 0.05 && c.w >= 0.4);
   if (spicy && Math.random() < .6) return spicy.m;
-  // 5) otherwise the most aggressive near-best move (checks, captures, pieces heading at the king)
-  const theirKing = kingSquare(s.board, other(me));
-  const aggression = c => {
-    const n = applyMove(s, c.m);
-    let a = 0;
-    if (inCheck({ ...n, turn: other(me) })) a += 3;
-    if (s.board[c.m.to]) a += 2;
-    const dist = Math.max(Math.abs((c.m.to >> 3) - (theirKing >> 3)), Math.abs((c.m.to & 7) - (theirKing & 7)));
-    a += Math.max(0, 4 - dist) * .7;
-    return a;
-  };
-  const close = cand.filter(c => best.w - c.w <= 0.03);
-  close.sort((a, b) => aggression(b) - aggression(a));
+  // 5) the sharpest near-best move
+  const close = cand.filter(c => best.w - c.w <= 0.03).sort((a, b) => sharpness(b) - sharpness(a));
   return (close[0] || best).m;
 }
 
@@ -2216,52 +2215,52 @@ const DIALOGUE = {
   },
   wittyalien: {
     greet: [
-      "Greetings, earthling. Let's make this fast.",
-      "Alien mode: activated. Prepare for brilliants.",
-      "I beat Magnus once. You'll be easier.",
-      "Welcome to my dimension. Attack only. No defense.",
+      "Let's go chat, alien time.",
+      "Okay chat, let's farm some brilliants.",
+      "Alright, Alien Gambit time. Let's go.",
+      "Chat, watch this.",
     ],
-    alien: ["The Alien Gambit. Obviously.", "Knight g5, earthling. You know what's coming.", "Caro-Kann against ME? Oh no. Oh no no no."],
+    alien: ["ALIEN GAMBIT LET'S GOOO!", "Knight g5. Here we go chat.", "Caro-Kann? Bro. BRO."],
     alienSac: ["*rips shirt off* BRILLIANT!!!!", "KNIGHT TAKES F7! *rips shirt off* BRILLIANT!!!!"],
     sac: [
       "BRILLIANT!!!",
       "BRILLIANT COZ I SAID SO!",
       "*rips shirt off* BRILLIANT!!!!",
-      "Take it. I DARE you.",
-      "Material is temporary. Brilliants are forever.",
-    ],
-    spice: [
-      "Too winning. No brilliants possible. Let's spice it up.",
-      "Winning is boring. Brilliants are forever.",
-      "Chat, I'm giving it back. Trust the alien.",
-      "Let's make this interesting again.",
+      "Take it bro. Take it.",
+      "Chat, he has to take. He HAS to.",
     ],
     myBrilliant: [
       "*rips shirt off* BRILLIANT!!!!",
-      "BRILLIANT!!! CHAT, CLIP IT!",
+      "BRILLIANT!!! CLIP IT CHAT!",
       "BRILLIANT COZ I SAID SO!",
-      "Another brilliant for the alien collection.",
+      "LET'S GOOO! BRILLIANT!!!",
+    ],
+    spice: [
+      "Chat, too easy. Let's make it spicy.",
+      "I'm winning too much, no brilliants like this.",
+      "Watch. I'm giving it back. Trust me chat.",
+      "Bro I need a brilliant. Let's go.",
     ],
     move: [
-      "Fast. Aggressive. Alien. That's the style.",
-      "In bullet I would have premoved this already.",
-      "Attack. Always attack.",
-      "No brilliant yet. The universe is testing me.",
-      "Engines say this is bad. Engines are not aliens.",
-      "I can smell a brilliant coming.",
+      "Easy.",
+      "Attack, attack, attack.",
+      "In bullet I premove this.",
+      "Bro I'm cooking.",
+      "Chat, watch this.",
+      "This is just a good move chat.",
     ],
-    capture: ["Thank you, earthling.", "Free stuff. Next."],
-    check: ["CHECK! Feel the alien pressure.", "Check. Your king is not safe on this planet."],
-    userCheck: ["A check? Cute.", "Oh, you want to fight? Okay. OKAY."],
-    userCapture: ["Fine. Take it. It was a gift.", "You think I didn't see that? ...I didn't see that."],
-    userBlunder: ["HAHA, earthling, what was THAT?", "Thank you for setting up my brilliant.", "That's a bullet move. And not in a good way."],
-    userGreat: ["Okay, that's actually good. I hate it."],
-    userBrilliant: ["HEY! That's MY brilliant!", "Stealing brilliants on MY stream? Unbelievable.", "BRILLIANT!!! ...wait, that was yours. I'm tilted."],
-    myBlunder: ["NOOO! I'm so tilted right now.", "That did not happen. Chat, that did NOT happen.", "My mouse slipped. Yes. The mouse."],
-    win: ["GG! Count the brilliants, earthling.", "The alien wins again. Back to my planet.", "That's what happens when you face the Alien Gambit."],
-    lose: ["I'm SO tilted. Rematch. NOW.", "Okay, you got me. But how many brilliants did YOU get?", "Rigged. Engines hate aliens."],
-    draw: ["A draw? On MY stream?", "Fine. A draw. But my moves were the brilliant ones."],
-    takeback: ["Takebacks? Fine, earthling. Just this once."],
+    capture: ["Thank you bro.", "Free.", "Easy piece."],
+    check: ["Check! Run bro.", "CHECK! Where you going?"],
+    userCheck: ["Bro thinks he's attacking.", "Okay okay, a check. Relax."],
+    userCapture: ["Fine, take it.", "Wait what. Chat, did I hang that?"],
+    userBlunder: ["BRO. What was that?", "Chat, are you seeing this?", "Thanks for the brilliant setup bro.", "Easy. Too easy."],
+    userGreat: ["Okay that's actually a good move. I hate it."],
+    userBrilliant: ["BRO that's MY brilliant!", "He stole my brilliant chat. He STOLE it.", "No way. No way he found that."],
+    myBlunder: ["NOOO. Chat, I'm so tilted.", "That did NOT happen.", "Mouse slip. 100% mouse slip."],
+    win: ["GG EZ. Count the brilliants.", "LET'S GOOO! Alien Gambit undefeated.", "GG bro. Next."],
+    lose: ["I'm so tilted. Rematch. NOW.", "Bro... whatever. How many brilliants did YOU get?", "Rigged. This is rigged chat."],
+    draw: ["A draw? Bro.", "Draw. Whatever. I had the brilliants."],
+    takeback: ["Takeback? Fine bro, one time."],
   },
   gothamchess: {
     greet: [
@@ -2316,8 +2315,8 @@ function say(event, priority = 1, chance = 1, color = null) {
   const lines = (DIALOGUE[bot.id] || {})[event];
   if (!lines || !lines.length) return;
   const el = $("bubble");
-  el.classList.toggle("at-bottom", color === (flipped ? "b" : "w"));
   if (el.classList.contains("show") && priority < bubblePriority) return;   // don't talk over something important
+  el.classList.toggle("at-bottom", color === (flipped ? "b" : "w"));          // sit next to whoever is talking
   let line = lines[Math.floor(Math.random() * lines.length)];
   if (line === lastLine && lines.length > 1) line = lines[(lines.indexOf(line) + 1) % lines.length];
   lastLine = line; bubblePriority = priority;
