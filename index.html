@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
-<meta name="app-version" content="20261214185936">
+<meta name="app-version" content="20261214190620">
 <style>
   :root {
     color-scheme: dark;
@@ -342,7 +342,11 @@
   @keyframes topple { from { transform: none; } to { transform: rotate(-82deg) translate(-8%, 6%); filter: grayscale(.4) brightness(.85); } }
   .player .captured img.piece.new { animation: trayPop .4s cubic-bezier(.2,1.5,.4,1) .1s both; }
   @keyframes trayPop { from { transform: scale(0); } }
-  .sparkle { position: absolute; z-index: 8; width: 9%; height: 9%; left: 45%; top: 45%; border-radius: 50%; pointer-events: none; }
+  .sparkle { position: absolute; z-index: 8; width: 9%; height: 9%; left: 45%; top: 45%; border-radius: 50%; pointer-events: none; opacity: 0; }
+  /* a Brilliant: a giant glowing shockwave rolls across the board */
+  .brill-wave, .brill-flash { position: absolute; left: 50%; top: 50%; border-radius: 50%; pointer-events: none; transform: translate(-50%, -50%); }
+  .brill-wave { width: 100%; height: 100%; border: 3px solid #9ff5e2; box-shadow: 0 0 18px 6px rgba(38,194,163,.85), inset 0 0 18px 6px rgba(38,194,163,.75); }
+  .brill-flash { width: 100%; height: 100%; background: radial-gradient(circle, rgba(190,255,240,.95) 0%, rgba(38,194,163,.55) 35%, rgba(38,194,163,0) 70%); }
   .moves td.new { animation: cellIn .28s cubic-bezier(.2,1,.3,1); }
   @keyframes cellIn { from { opacity: 0; transform: translateX(-8px); } }
   .feedback.fresh > * { animation: cellIn .28s cubic-bezier(.2,1,.3,1) both; }
@@ -987,6 +991,7 @@ function render() {
       if (k !== shownBadgeKey) {
         shownBadgeKey = k; d.lastElementChild.classList.add("pop");
         if (lastCls === "brilliant" || lastCls === "great") sparkleAt(sq, CLASS_INFO[lastCls].color);
+        if (lastCls === "brilliant") setTimeout(() => brilliantWave(sq), 0);   // anyone's Brilliant, bots too
       }
     }
     if (targets.some(m => m.to === sq)) {
@@ -3510,9 +3515,43 @@ function sparkleAt(sq, color, n = 12) {
     s.animate([
       { transform: "translate(0,0) scale(1.2)", opacity: 1 },
       { transform: `translate(${Math.cos(ang) * dist}%, ${Math.sin(ang) * dist}%) scale(.15)`, opacity: 0 },
-    ], { duration: 560 + Math.random() * 240, easing: "cubic-bezier(.15,.85,.3,1)" });
+    ], { duration: 560 + Math.random() * 240, easing: "cubic-bezier(.15,.85,.3,1)", fill: "forwards" });
   }
   setTimeout(() => box.remove(), 900);
+}
+// a Brilliant (anyone's): a huge glowing ring of Brilliant-teal rolls out from the square, and every piece on the
+// board gets knocked as it passes (nearest first)
+function brilliantWave(sq) {
+  if (reduceMotion()) return;
+  // a fixed layer over the square, so the huge rings never stretch the page (no scrollbars)
+  const cell = boardEl.querySelector(`.sq[data-sq="${sq}"]`).getBoundingClientRect();
+  const box = document.createElement("div");
+  box.style.cssText = `position:fixed;left:${cell.left}px;top:${cell.top}px;width:${cell.width}px;height:${cell.height}px;z-index:60;pointer-events:none`;
+  document.body.appendChild(box);
+  box.innerHTML = '<div class="brill-flash"></div><div class="brill-wave"></div><div class="brill-wave"></div>';
+  const [flash, w1, w2] = box.children;
+  const ring = (el, delay, to) => el.animate([
+    { transform: "translate(-50%,-50%) scale(.2)", opacity: 1 },
+    { transform: `translate(-50%,-50%) scale(${to})`, opacity: 0 },
+  ], { duration: 1100, delay, easing: "cubic-bezier(.15,.7,.3,1)", fill: "both" });
+  ring(w1, 0, 26); ring(w2, 140, 19);
+  flash.animate([{ transform: "translate(-50%,-50%) scale(.3)", opacity: 1 }, { transform: "translate(-50%,-50%) scale(7)", opacity: 0 }],
+    { duration: 700, easing: "ease-out", fill: "both" });
+  const [x0, y0] = cellXY(sq);
+  for (const el of boardEl.querySelectorAll(".sq .piece")) {
+    const t = +el.closest(".sq").dataset.sq;
+    if (t === sq) continue;
+    const [x, y] = cellXY(t), dx = x - x0, dy = y - y0, d = Math.hypot(dx, dy) || 1;
+    const push = Math.max(4, 16 - d * 1.6), px = dx / d * push, py = dy / d * push, rot = (Math.random() - .5) * 26;
+    el.animate([
+      { transform: "translate(0,0) rotate(0)" },
+      { transform: `translate(${px}%, ${py - 10}%) rotate(${rot}deg) scale(1.06)`, offset: .25 },
+      { transform: `translate(${-px * .4}%, ${-py * .4}%) rotate(${-rot * .5}deg)`, offset: .55 },
+      { transform: `translate(${px * .15}%, ${py * .15}%) rotate(${rot * .2}deg)`, offset: .8 },
+      { transform: "translate(0,0) rotate(0)" },
+    ], { duration: 650, delay: d * 55, easing: "ease-out", composite: "add" });
+  }
+  setTimeout(() => box.remove(), 1400);
 }
 function shockwave(sq) {
   if (reduceMotion()) return;
