@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
-<meta name="app-version" content="20261214001028">
+<meta name="app-version" content="20261214005710">
 <style>
   :root {
     color-scheme: dark;
@@ -1380,6 +1380,17 @@ function whiteCp(score, turn) {
 }
 const winChance = cp => Math.abs(cp) >= 90000 ? (cp > 0 ? 1 : 0) : 1 / (1 + Math.exp(-0.00368208 * cp));
 const winFor = (cp, color) => color === "w" ? winChance(cp) : 1 - winChance(cp);
+// chess.com's Expected Points depend on the player's rating: a strong player turns the same
+// advantage into a win more reliably. Their exact model isn't published; this follows the same idea:
+// a steeper curve for higher ratings.
+const HUMAN_RATING = 1500;
+const ratingOf = color => { const b = botFor(color); return b ? (typeof b.rating === "number" ? b.rating : 250) : HUMAN_RATING; };
+function expectedPoints(cp, color) {
+  const r = ratingOf(color);
+  const k = 0.00368208 * Math.min(1.6, Math.max(0.6, 0.55 + r / 3000));
+  const w = Math.abs(cp) >= 90000 ? (cp > 0 ? 1 : 0) : 1 / (1 + Math.exp(-k * cp));
+  return color === "w" ? w : 1 - w;
+}
 
 let analyst = null, player = null;
 function startEngines() {
@@ -1569,7 +1580,7 @@ function moveLoss(i) {
   if (!h) return null;
   const e0 = evalAt(i), e1 = evalAt(i + 1);
   if (!e0 || !e1) return null;
-  return Math.max(0, winFor(e0.cp, h.state.turn) - winFor(e1.cp, h.state.turn));
+  return Math.max(0, expectedPoints(e0.cp, h.state.turn) - expectedPoints(e1.cp, h.state.turn));
 }
 
 function classifyMove(i) {
@@ -1578,10 +1589,12 @@ function classifyMove(i) {
   if (legalMoves(h.state).length === 1) return "forced";   // no choice at all
   const e0 = evalAt(i), e1 = evalAt(i + 1);
   if (!e0 || !e1) return null;
-  const mover = h.state.turn;
-  const w0 = winFor(e0.cp, mover), w1 = winFor(e1.cp, mover);
-  const loss = Math.max(0, w0 - w1);
+  const mover = h.state.turn, rating = ratingOf(mover);
+  const EP = cp => expectedPoints(cp, mover);
+  const w0 = EP(e0.cp), w1 = EP(e1.cp);
+  const loss = Math.max(0, w0 - w1);                    // expected points lost
   const isBest = e0.best === uciOf(h.move);
+  // chess.com's published limits (expected points lost)
   const cls = isBest || loss < 0.005 ? "best"
     : loss <= 0.02 ? "excellent"
     : loss <= 0.05 ? "good"
@@ -1591,27 +1604,30 @@ function classifyMove(i) {
     // Book: known opening theory that Stockfish doesn't object to
     if (loss <= 0.10 && Math.abs(e1.cp) < 90000 && inBookThrough(i + 1)) return "book";   // never call a mate "book"
   } else if (i < 8 && loss <= 0.10 && Math.abs(e1.cp) < 150) {
-    // opening list unavailable: reasonable early moves while the game is still level
     let theory = true;
     for (let j = 0; j < i && theory; j++) { const l = moveLoss(j); theory = l != null && l <= 0.10; }
     if (theory) return "book";
   }
+  // chess.com is more generous with Brilliant and Great for newer players
+  const newer = rating < 1200, mid = rating < 1800;
   const sac = isSacrifice(h.state, h.move);
-  // chess.com's rules. Brilliant: a good piece sacrifice that is the best or nearly best move,
-  // you're not in a bad position afterwards, and you weren't already completely winning without it.
-  const wAlt = e0.cp2 != null ? winFor(e0.cp2, mover) : null;   // the best alternative move
-  if ((cls === "best" || cls === "excellent") && sac && w1 >= 0.45 && wAlt != null && wAlt < 0.86) return "brilliant";
-  // Great: critical to the outcome. The only good move, or the move that punishes a mistake
-  // (losing -> equal, equal -> winning).
-  const prevLossG = i > 0 ? moveLoss(i - 1) : null;
-  if (isBest && wAlt != null && w1 >= 0.4) {
-    if (w0 - wAlt >= 0.15) return "great";
-    if (prevLossG != null && prevLossG >= 0.15 && w0 - wAlt >= 0.08) return "great";
-  }
-  // Miss: the opponent just made a real mistake and this move gave most of that gift back
-  // (a blunder stays a blunder)
+  const wAlt = e0.cp2 != null ? EP(e0.cp2) : null;      // the best alternative move
+  // Brilliant: a good piece sacrifice, best or nearly best, not leaving you in a bad position,
+  // and you weren't already completely winning without it.
+  const nearlyBest = loss <= (newer ? 0.04 : mid ? 0.03 : 0.02);
+  if (sac && (isBest || nearlyBest) && w1 >= 0.45 && wAlt != null && wAlt < 0.86) return "brilliant";
+  // Great: critical to the outcome. The only good move, or turning losing -> equal / equal -> winning.
   const prevLoss = i > 0 ? moveLoss(i - 1) : null;
-  if ((cls === "inaccuracy" || cls === "mistake") && prevLoss != null && prevLoss >= 0.10 && loss >= prevLoss * 0.5) return "miss";
+  if (isBest && wAlt != null && w1 >= 0.4) {
+    const gap = w0 - wAlt;
+    if (gap >= (newer ? 0.10 : mid ? 0.12 : 0.15)) return "great";
+    const before = i > 0 && evalAt(i - 1) ? EP(evalAt(i - 1).cp) : null;   // before the opponent's move
+    const turned = before != null && ((before < 0.35 && w1 >= 0.45) || (before < 0.6 && w1 >= 0.75));
+    if (turned && prevLoss != null && prevLoss >= 0.1 && gap >= 0.05) return "great";
+  }
+  // Miss: you failed to capitalize on the opponent's mistake: a winning position was there
+  // (after their error) and this move leaves things equal or worse. A collapse into losing stays a blunder.
+  if (prevLoss != null && prevLoss >= 0.1 && w0 >= 0.7 && w1 < 0.62 && w1 >= 0.3 && loss >= 0.08) return "miss";
   // Interesting: gives up material for play, without being clearly best
   if ((cls === "good" || cls === "inaccuracy") && sac && w1 >= 0.3) return "interesting";
   return cls;
@@ -1828,27 +1844,53 @@ async function chooseBotMove(bot) {
 // the sharpest good move (checks, captures, pieces heading at the enemy king) so sacrifices show up.
 async function farmBrilliant(key, moves) {
   const s = game.state, me = s.turn;
-  const res = await player.search({ moves: key, depth: player.full ? 15 : 10, multipv: Math.min(10, moves.length), skill: 20 });
-  if (!res || !res.lines[1]) return moves[Math.floor(Math.random() * moves.length)];
   const val = sc => sc.mate != null ? (sc.mate > 0 ? 100000 - sc.mate : -100000 - sc.mate) : sc.cp;
-  const cand = Object.values(res.lines)
-    .map(l => ({ m: moves.find(x => uciOf(x) === l.pv[0]), v: val(l.score) }))
-    .filter(x => x.m)
-    .map(x => ({ ...x, w: winChance(x.v) }));   // scores are from his side, so this is his winning chance
-  cand.sort((a, b) => b.v - a.v);
+  // his moves in a position, best first, with his winning chances (expected points at his rating)
+  async function rank(state, keyStr, depth, n) {
+    const legal = legalMoves(state);
+    if (!legal.length) return [];
+    const res = await player.search({ moves: keyStr.trim(), depth, multipv: Math.min(n, legal.length), skill: 20 });
+    if (!res || !res.lines[1]) return [];
+    const pov = state.turn;
+    return Object.values(res.lines)
+      .map(l => ({ m: legal.find(x => uciOf(x) === l.pv[0]), v: val(l.score), pv: l.pv }))
+      .filter(x => x.m)
+      .map(x => ({ ...x, w: expectedPoints(pov === "w" ? x.v : -x.v, pov) }))
+      .sort((a, b) => b.v - a.v);
+  }
+  // a move in `cand` that the game will rate Brilliant (same rule as classifyMove)
+  function brilliantIn(state, cand) {
+    const best = cand[0];
+    if (!best) return null;
+    return cand.find(c => {
+      const alt = c === best ? cand[1] : best;
+      return alt && isSacrifice(state, c.m) && best.w - c.w <= 0.02 && c.w >= 0.45 && alt.w < 0.86;
+    }) || null;
+  }
+  const t0 = performance.now();
+  const deep = player.full ? 13 : 9;
+  const cand = await rank(s, key, deep, 10);
+  if (!cand.length) return moves[Math.floor(Math.random() * moves.length)];
   const best = cand[0];
-  // best alternative to a move = the best of the other moves
-  const altFor = c => (c === best ? cand[1] : best);
-  const brilliantOK = c => {
-    const alt = altFor(c);
-    return isSacrifice(s, c.m) && best.w - c.w <= 0.02 && c.w >= 0.45 && alt && alt.w < 0.86;
-  };
-  const brill = cand.find(brilliantOK);
-  if (brill) return brill.m;
-  // a near-best sacrifice still makes things sharp (rated Good or Interesting)
+  // 1) a Brilliant right now
+  const now = brilliantIn(s, cand);
+  if (now) return now.m;
+  // 2) a move that sets one up: after the opponent's expected reply, a Brilliant is waiting
+  //    (only the top 2 candidates, and only while he still has time to think)
+  const near = cand.filter(c => best.w - c.w <= 0.04 && c.pv.length >= 2).slice(0, 2);
+  for (const c of near) {
+    if (performance.now() - t0 > 1600) break;
+    const s1 = applyMove(s, c.m);
+    const reply = legalMoves(s1).find(x => uciOf(x) === c.pv[1]);
+    if (!reply) continue;
+    const s2 = applyMove(s1, reply);
+    const next = await rank(s2, `${key} ${c.pv[0]} ${c.pv[1]}`, player.full ? 10 : 7, 8);
+    if (brilliantIn(s2, next)) return c.m;
+  }
+  // 3) a near-best sacrifice still makes things sharp
   const spicy = cand.find(c => isSacrifice(s, c.m) && best.w - c.w <= 0.05 && c.w >= 0.4);
   if (spicy && Math.random() < .6) return spicy.m;
-  // otherwise: among moves nearly as good as the best, pick the most aggressive
+  // 4) otherwise the most aggressive near-best move (checks, captures, pieces heading at the king)
   const theirKing = kingSquare(s.board, other(me));
   const aggression = c => {
     const n = applyMove(s, c.m);
@@ -2152,52 +2194,52 @@ const DIALOGUE = {
   },
   wittyalien: {
     greet: [
-      "Greetings, earthling. Prepare to witness brilliance.",
-      "Welcome to the stream! Today we farm brilliants.",
-      "Alright chat, alien mode activated.",
-      "Another earthling has entered my dimension.",
+      "Greetings, earthling. Let's make this fast.",
+      "Alien mode: activated. Prepare for brilliants.",
+      "I beat Magnus once. You'll be easier.",
+      "Welcome to my dimension. Attack only. No defense.",
     ],
-    alien: ["The Alien Gambit. Of course.", "Knight g5. You know what's coming, earthling.", "Caro-Kann? Oh, you have NO idea what you just walked into."],
+    alien: ["The Alien Gambit. Obviously.", "Knight g5, earthling. You know what's coming.", "Caro-Kann against ME? Oh no. Oh no no no."],
     alienSac: ["*rips shirt off* BRILLIANT!!!!", "KNIGHT TAKES F7! *rips shirt off* BRILLIANT!!!!"],
     sac: [
       "BRILLIANT!!!",
       "BRILLIANT COZ I SAID SO!",
       "*rips shirt off* BRILLIANT!!!!",
-      "Take it. I dare you.",
+      "Take it. I DARE you.",
       "Material is temporary. Brilliants are forever.",
     ],
     myBrilliant: [
       "*rips shirt off* BRILLIANT!!!!",
-      "BRILLIANT!!! Chat, CLIP IT!",
+      "BRILLIANT!!! CHAT, CLIP IT!",
       "BRILLIANT COZ I SAID SO!",
-      "That's another brilliant for the alien collection.",
+      "Another brilliant for the alien collection.",
     ],
     move: [
-      "Calculating... in alien.",
-      "Earthlings call this a normal move. I call it a setup.",
+      "Fast. Aggressive. Alien. That's the style.",
+      "In bullet I would have premoved this already.",
+      "Attack. Always attack.",
       "No brilliant yet. The universe is testing me.",
-      "Chess is a practical game.",
+      "Engines say this is bad. Engines are not aliens.",
       "I can smell a brilliant coming.",
-      "Engines think this is bad. Engines are not aliens.",
     ],
-    capture: ["Free stuff? Don't mind if I do.", "Thank you, earthling."],
+    capture: ["Thank you, earthling.", "Free stuff. Next."],
     check: ["CHECK! Feel the alien pressure.", "Check. Your king is not safe on this planet."],
-    userCheck: ["A check? Cute.", "Oh, you want to fight? Okay."],
-    userCapture: ["Fine. Take it. It was a gift anyway.", "You think I didn't see that? ...I didn't see that."],
-    userBlunder: ["HAHA, earthling, what was that?", "Thank you for setting up my brilliant.", "Even the bots play better than this. Okay, that's mean. But true."],
-    userGreat: ["Okay, that's actually a good move. I hate it."],
+    userCheck: ["A check? Cute.", "Oh, you want to fight? Okay. OKAY."],
+    userCapture: ["Fine. Take it. It was a gift.", "You think I didn't see that? ...I didn't see that."],
+    userBlunder: ["HAHA, earthling, what was THAT?", "Thank you for setting up my brilliant.", "That's a bullet move. And not in a good way."],
+    userGreat: ["Okay, that's actually good. I hate it."],
     userBrilliant: ["HEY! That's MY brilliant!", "Stealing brilliants on MY stream? Unbelievable.", "BRILLIANT!!! ...wait, that was yours. I'm tilted."],
-    myBlunder: ["NOOO! I'm so tilted right now.", "That did not happen. Chat, that did NOT happen."],
+    myBlunder: ["NOOO! I'm so tilted right now.", "That did not happen. Chat, that did NOT happen.", "My mouse slipped. Yes. The mouse."],
     win: ["GG! Count the brilliants, earthling.", "The alien wins again. Back to my planet.", "That's what happens when you face the Alien Gambit."],
-    lose: ["I'm SO tilted. Rematch. Now.", "Okay, you got me. But how many brilliants did YOU get?", "This game is rigged. Engines are against aliens."],
-    draw: ["A draw? On MY stream?", "Fine, a draw. But mine were the brilliant moves."],
+    lose: ["I'm SO tilted. Rematch. NOW.", "Okay, you got me. But how many brilliants did YOU get?", "Rigged. Engines hate aliens."],
+    draw: ["A draw? On MY stream?", "Fine. A draw. But my moves were the brilliant ones."],
     takeback: ["Takebacks? Fine, earthling. Just this once."],
   },
   gothamchess: {
     greet: [
-      "Let's go, chat. Opening prep is loaded.",
-      "Alright, let's play some chess.",
-      "Welcome in. You know what I'm about to play.",
+      "Welcome back to the channel. Let's play some chess.",
+      "Alright chat, let's see what this person's got.",
+      "Guess the Elo, live edition. Let's go.",
     ],
     vienna: ["The Vienna Gambit. Obviously.", "Vienna Gambit, chat. Here we go."],
     london: ["The London System. Don't tell anyone.", "London. Bishop to f4. Every single time."],
@@ -2206,31 +2248,34 @@ const DIALOGUE = {
     grunfeld: ["Grünfeld. Take the center, I'll blow it up.", "Give me the center. I'll take it back."],
     move: [
       "I fit 6 bishops up my ass.",
-      "Textbook. Write that down, chat.",
-      "Developing. Like a responsible adult.",
-      "Chat, this is all theory.",
-      "Pressure. Pressure. Pressure.",
-      "This is the Vienna. Or the London. I forget which one I'm playing.",
+      "Put pressure on the pinned piece.",
+      "Develop your pieces, castle your king. It's not complicated, chat.",
+      "This is theory. I made a video on it.",
       "Chat, this is NOT a drill.",
-      "The rook is coming. Don't worry about it.",
       "Hikaru would play this. Probably.",
     ],
-    rookSac: ["And he sacrifices... THE ROOK!!!!", "ROOOOOOOOK!", "THE ROOK! He sacrificed THE ROOK!"],
+    rookSac: ["And he sacrifices... THE ROOK!!!!", "THE ROOOOOOOOK!"],
     queenSac: ["Oh oh oh he sacked the queen ah ah! He sacked the queen ah ah!"],
     zeroElo: ["This is zero elo chess."],
     mateEverywhere: ["It's over. You got mate, mate, mate, mate, mate, mate so many ways."],
     myBrilliant: ["Brilliant!!!"],
-    capture: ["Free material, chat.", "I'll take that.", "I fit 6 bishops up my ass.", "Thank you for the free piece. Subscribe."],
-    check: ["Check. Chat, see where this is going?", "Check!"],
-    userCheck: ["Okay, that's annoying.", "A check! They're fighting back, chat."],
-    userCapture: ["Hm. Fair.", "Did I miss that? Don't clip it."],
-    userBlunder: ["CHAT. Did you see that?", "Oh no. Oh no no no.", "And that's why you check every capture.", "That's the most disrespectful blunder I've ever seen.", "And it's over. It's so over."],
-    userGreat: ["Okay, that's a good move. Respect."],
-    userBrilliant: ["Brilliant!!!", "Brilliant!!! Chat, I'm stunned."],
-    win: ["GG! That's the power of opening prep.", "Good game. That one's going in the recap.", "And that's the game. Like and subscribe."],
-    lose: ["Chat... that did not just happen.", "Well played. I'm reviewing this tonight."],
-    draw: ["A draw. I'll take it."],
-    takeback: ["Takebacks? Just this once, chat."],
+    capture: ["Free material. Thank you.", "I fit 6 bishops up my ass.", "That piece was just sitting there. Undefended."],
+    check: ["Check. Pressure, chat.", "Check! Where's the king going?"],
+    userCheck: ["A spite check. Classic.", "Okay, okay. They're fighting back."],
+    userCapture: ["Hm. Fair trade.", "Wait. Did I hang that? Don't clip that."],
+    userBlunder: [
+      "CHAT. Did you see that?",
+      "Early queen adventure, undefended pieces... I'm guessing 400.",
+      "That's a Guess the Elo moment right there.",
+      "And that's why you check every capture.",
+      "And it's over. It's so over.",
+    ],
+    userGreat: ["Okay, this person really locked in.", "That's a good move. Respect."],
+    userBrilliant: ["Brilliant!!!", "Brilliant!!! This person is locked in."],
+    win: ["GG. Now get outta here.", "That one's going in the recap video.", "And that's the game, chat."],
+    lose: ["Okay, this guy really locked in.", "Chat... that did not just happen.", "Well played. I'm reviewing this tonight."],
+    draw: ["A draw. I'll take it, chat."],
+    takeback: ["Takebacks? Chat, we don't do that here. ...Fine."],
   },
 };
 
