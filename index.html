@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
-<meta name="app-version" content="20261214201559">
+<meta name="app-version" content="20261214201838">
 <style>
   :root {
     color-scheme: dark;
@@ -4258,8 +4258,14 @@ function rvGraph() {
   g.innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none"><polygon points="${area}" fill="#f2f2f2"/><line x1="0" y1="50" x2="100" y2="50" stroke="#8a8783" stroke-width=".6" vector-effect="non-scaling-stroke" stroke-dasharray="3 3"/></svg>${dots}<div class="now" id="rvNow"></div>`;
 }
 function rvGo(ply) {
+  const before = rv.ply;
   rv.ply = Math.max(0, Math.min(rv.n, ply));
   rvRenderBoard();
+  // one step: the piece glides there (or back), with the same motion blur as a bot's move
+  if (Math.abs(rv.ply - before) === 1) {
+    const fwd = rv.ply > before, h = game.history[Math.min(rv.ply, before)];
+    rvAnimateMove(h, fwd);
+  }
   if (!rv.ready) return;
   const now = $("rvNow"); if (now) now.style.left = (rv.ply / Math.max(1, rv.n) * 100) + "%";
   document.querySelectorAll("#rvMoves td.cur").forEach(td => td.classList.remove("cur"));
@@ -4283,6 +4289,61 @@ function rvGo(ply) {
   }
   ex.innerHTML = `${badgeHtml(cls)}<div><div><b style="color:${info ? info.color : "inherit"}">${h.san}</b> ${info ? info.text : ""}</div><div class="sub">${sub}</div></div><span class="ev">${evTxt}</span>`;
 }
+// slide the piece now on `to` from `from`'s spot, with a trail of blurred ghosts
+function rvSlide(from, to, piece) {
+  const rb = $("rvBoard"), cell = rb.querySelector(`.sq[data-sq="${to}"]`), el = cell && cell.querySelector(".piece");
+  if (!el || reduceMotion()) return;
+  const size = rb.clientWidth / 8;
+  const [fx, fy] = cellXY(from), [tx, ty] = cellXY(to);
+  const dx = (fx - tx) * size, dy = (fy - ty) * size, dist = Math.hypot(fx - tx, fy - ty);
+  const ms = Math.round(190 + Math.min(90, dist * 14));
+  const base = getComputedStyle(el).transform, b = base === "none" ? "" : base, end = base === "none" ? "translate(0,0)" : base;
+  const blurPx = Math.min(3.2, 1 + dist * .35);
+  cell.style.zIndex = 5;
+  el.animate([
+    { transform: `translate(${dx}px, ${dy}px) ${b}`, filter: `blur(${blurPx}px)`, easing: "cubic-bezier(.25,.75,.3,1)" },
+    { transform: end, filter: "blur(0px)", offset: .74, easing: "ease-out" },
+    { transform: `${end} scale(1.07, .95)`, filter: "blur(0px)", offset: .86, easing: "ease-in-out" },
+    { transform: end, filter: "blur(0px)" },
+  ], { duration: ms + 60 }).onfinish = () => { cell.style.zIndex = ""; };
+  for (let k = 1; k <= 5; k++) {
+    const g = pieceEl(piece);
+    g.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;opacity:0;pointer-events:none";
+    cell.appendChild(g);
+    const a = g.animate([
+      { transform: `translate(${dx}px, ${dy}px) ${b}`, opacity: .34 - k * .05, filter: `blur(${1 + k * .5}px)` },
+      { transform: end, opacity: 0, filter: "blur(0px)", offset: .74 },
+      { transform: end, opacity: 0 },
+    ], { duration: ms + 60, delay: k * 16, easing: "cubic-bezier(.25,.75,.3,1)", fill: "backwards" });
+    a.onfinish = () => g.remove();
+  }
+}
+function rvAnimateMove(h, fwd) {
+  const m = h.move, before = h.state.board, after = applyMove(h.state, m).board;
+  const rb = $("rvBoard");
+  if (fwd) {
+    rvSlide(m.from, m.to, after[m.to]);
+    if (m.flag === "castleK") rvSlide(m.to + 1, m.to - 1, after[m.to - 1]);
+    if (m.flag === "castleQ") rvSlide(m.to - 2, m.to + 1, after[m.to + 1]);
+    // the captured piece puffs out
+    const capSq = m.flag === "ep" ? m.to + (h.state.turn === "w" ? 8 : -8) : m.to, cap = before[capSq] && capSq !== m.from ? before[capSq] : null;
+    const cell = cap && rb.querySelector(`.sq[data-sq="${capSq}"]`);
+    if (cell && !reduceMotion()) {
+      const g = pieceEl(cap);
+      g.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:0";
+      cell.appendChild(g);
+      g.animate([{ transform: "scale(1)", opacity: 1 }, { transform: "scale(1.35)", opacity: 0 }], { duration: 240, easing: "ease-out", fill: "forwards" }).onfinish = () => g.remove();
+    }
+  } else {
+    rvSlide(m.to, m.from, before[m.from]);
+    if (m.flag === "castleK") rvSlide(m.to - 1, m.to + 1, before[m.to + 1]);
+    if (m.flag === "castleQ") rvSlide(m.to + 1, m.to - 2, before[m.to - 2]);
+    // a captured piece comes back
+    const capSq = m.flag === "ep" ? m.to + (h.state.turn === "w" ? 8 : -8) : m.to;
+    const back = before[capSq] && capSq !== m.from && rb.querySelector(`.sq[data-sq="${capSq}"] .piece`);
+    if (back && !reduceMotion()) back.animate([{ opacity: 0, transform: "scale(.7)" }, { opacity: 1, transform: "scale(1)" }], { duration: 220, delay: 120, easing: "ease-out", fill: "backwards" });
+  }
+}
 function rvRenderBoard() {
   const rb = $("rvBoard");
   rb.querySelectorAll(".sq").forEach(n => n.remove());
@@ -4293,6 +4354,7 @@ function rvRenderBoard() {
     const sq = flipped ? 63 - v : v, r = sq >> 3, f = sq & 7;
     const d = document.createElement("div");
     d.className = "sq " + ((r + f) % 2 ? "d" : "l");
+    d.dataset.sq = sq;
     if (mv && (sq === mv.from || sq === mv.to)) {
       if (cls) { const t = document.createElement("div"); t.className = "rv-tint"; t.style.background = CLASS_INFO[cls].color; d.appendChild(t); }
       else d.classList.add("last");
