@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
-<meta name="app-version" content="20261214043500">
+<meta name="app-version" content="20261214044135">
 <style>
   :root {
     color-scheme: dark;
@@ -1767,7 +1767,7 @@ const BOTS = [
     blurb: "Farms brilliants: always goes for the Alien Gambit with White and plays any sacrifice that still holds up.",
     disclaimer: "Fan-made bot. Not made, endorsed or affiliated with Witty Alien." },
   { id: "anguishedlevy", name: "Anguished Levy", rating: "3000...?", elo: 3000, skill: 20, movetime: 1200, repertoire: true, rager: true,
-    photo: "assets/bots/anguishedlevy.jpg",
+    photo: "assets/bots/anguishedlevy_calm.png",
     blurb: "Levy, but one bad decision away from losing it. Plays like GothamChess until you do something truly stupid: hover the right move and play the wrong one, undo a good move for a worse one, repeat a blunder, waste a sacrifice, miss mate in one, stalemate him, bongcloud, hang your queen, ignore en passant, go AFK... and a LOT more. Then the lasers come out.",
     disclaimer: "Fan-made parody bot. Not made, endorsed or affiliated with Levy Rozman / GothamChess." },
   { id: "pip", name: "Pip", rating: 400, skill: 0, depth: 1, color: "#7fa650",
@@ -2411,6 +2411,7 @@ let bubbleTimer = 0, bubblePriority = 0, lastLine = "";
 const commented = new Set();
 function say(event, priority = 1, chance = 1, color = null) {
   if (raging) return;
+  if (levyAudio && !levyAudio.paused && !levyAudio.ended) return;   // Levy is mid-sentence
   if (!color) color = mode.human ? other(mode.human) : null;   // you vs bot: the bot speaks
   const bot = color && botFor(color);
   if (!bot || Math.random() > chance) return;
@@ -2528,7 +2529,7 @@ function levyWatchMove(m, premove = false) {
   // things that are bad no matter what the engine says
   const theirMoves = legalMoves(n);
   if (!theirMoves.length && !inCheck(n)) reason = "stalemate";
-  else if (t === "k" && !m.flag && myPly < 3) reason = "bongcloud";
+  else if (t === "k" && !m.flag && !inCheck(s) && myPly < 3) reason = "bongcloud";
   else if (m.promo && "br".includes(m.promo)) {
     const asQueen = applyMove(s, { ...m, promo: "q" });
     if (legalMoves(asQueen).length || inCheck(asQueen)) reason = "underpromo";
@@ -2537,7 +2538,9 @@ function levyWatchMove(m, premove = false) {
     // you let him mate you in one, when you had a move that didn't
     if (legalMoves(s).some(x => { const k = applyMove(s, x); return !matesInOne(k, true).length; })) reason = "allowMate";
   }
-  if (!reason && t === "k" && !m.flag && queensOn && ply < 40) {
+  // a real walk: the king leaves its back rank on its own (not escaping a check) in the opening/middlegame
+  const homeRow = s.turn === "w" ? 7 : 0;
+  if (!reason && t === "k" && !m.flag && queensOn && ply < 40 && !inCheck(s) && (m.to >> 3) !== homeRow) {
     levy.kingMoves++;
     if (levy.kingMoves >= 3) reason = "kingWalk";
     else if (levy.kingMoves === 2) levySay("warnKing");
@@ -2684,6 +2687,8 @@ let levyAudio = null;
 function levySay(event, idx = null) {
   const c = levyColor(), lines = DIALOGUE.anguishedlevy[event] || [];
   if (!c || !lines.length) return Promise.resolve();
+  // a warning never cuts him off mid-sentence (the rage itself waits for him to finish)
+  if (!raging && levyAudio && !levyAudio.paused && !levyAudio.ended) return Promise.resolve();
   const i = idx == null ? Math.floor(Math.random() * lines.length) : Math.min(idx, lines.length - 1);
   const line = lines[i], v = LEVY_VOICE[event] && LEVY_VOICE[event][i];
   const fallback = Math.max(3000, line.length * 70);
@@ -2695,11 +2700,11 @@ function levySay(event, idx = null) {
     if (!v) return setTimeout(finish, fallback);
     const a = levyAudio = new Audio(`assets/levy/${v}.mp3`);
     a.volume = 1;
-    a.onloadedmetadata = () => showBubble(line, c, a.duration * 1000 + 700);
+    let safety = setTimeout(finish, 16000);
+    a.onloadedmetadata = () => { showBubble(line, c, a.duration * 1000 + 700); clearTimeout(safety); safety = setTimeout(finish, a.duration * 1000 + 3000); };
     a.onended = () => setTimeout(finish, 200);
     a.onerror = () => setTimeout(finish, fallback);
     a.play().catch(() => setTimeout(finish, fallback));
-    setTimeout(finish, 16000);
   });
 }
 
