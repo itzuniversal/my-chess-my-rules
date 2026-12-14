@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
-<meta name="app-version" content="20261214024450">
+<meta name="app-version" content="20261214025515">
 <style>
   :root {
     color-scheme: dark;
@@ -213,9 +213,9 @@
   .bot-av.photo { overflow: hidden; background: #222; }
   /* raging: he's cut out of his background and real fire burns behind him; eyes glow */
   .avatar:has(.bot-av.raging) { position: relative; z-index: 76; }
-  .bot-av.photo.raging { overflow: visible; background: transparent; }
-  .bot-av.photo.raging img { position: relative; z-index: 1; filter: drop-shadow(0 0 3px rgba(255,80,0,.9)); }
-  .rage-fire { position: absolute; left: 50%; bottom: -14px; width: 150px; height: 170px; transform: translateX(-50%); z-index: 0; pointer-events: none; }
+  .bot-av.photo.raging { overflow: hidden; background: #000; position: relative; }
+  .bot-av.photo.raging img { position: relative; z-index: 1; filter: drop-shadow(0 0 2px rgba(255,110,20,.95)) drop-shadow(0 -1px 4px rgba(255,60,0,.6)); }
+  .rage-fire { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
   .eye-glow {
     position: absolute; z-index: 2; width: 26%; height: 26%; margin: -13% 0 0 -13%; border-radius: 50%; pointer-events: none;
     background: radial-gradient(circle, #fff 0%, #ff3b2f 32%, rgba(255,0,0,0) 70%); mix-blend-mode: screen;
@@ -233,6 +233,9 @@
   }
   .laser-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 74; pointer-events: none; }
   .board.obliterate { animation: obliterate .9s ease-out; }
+  /* the board has been blown to pieces: only a scorched hole is left */
+  .board.shattered { background: radial-gradient(circle, rgba(0,0,0,.45) 0%, rgba(20,8,2,.25) 45%, rgba(0,0,0,0) 72%) !important; box-shadow: none; }
+  .board.shattered > .sq, .board.shattered > .fx, .board.shattered > .fx-under, .board.shattered > .arrows { visibility: hidden; }
   @keyframes obliterate {
     0% { transform: none; filter: none; }
     10% { transform: scale(1.06) rotate(-1deg); filter: brightness(4) saturate(0); }
@@ -2065,7 +2068,7 @@ function startGame(bot, humanColor, matchBots) {
   if (levyAudio) { levyAudio.pause(); levyAudio = null; }
   document.querySelectorAll(".raging").forEach(el => el.classList.remove("raging"));
   document.querySelectorAll(".laser-canvas, .rage-vignette, .eye-glow").forEach(el => el.remove());
-  boardEl.classList.remove("scorched", "obliterate");
+  boardEl.classList.remove("scorched", "obliterate", "shattered");
   $("topPlayer").dataset.key = ""; $("bottomPlayer").dataset.key = "";   // rebuild avatars (back to his normal picture)
   if (bot && bot.rager) preloadLevy();
   render();
@@ -2630,55 +2633,110 @@ function startRageAvatar(c) {
   }
   rageFx = { fire: startFire(av) };
 }
+// ---- soft textures shared by the fire and the explosions (built once) ----
+const FXS = (() => {
+  let made = null;
+  const canvas = n => { const c = document.createElement("canvas"); c.width = c.height = n; return c; };
+  const radial = (n, stops) => {
+    const c = canvas(n), g = c.getContext("2d"), h = n / 2;
+    const gr = g.createRadialGradient(h, h, 0, h, h, h);
+    for (const [o, col] of stops) gr.addColorStop(o, col);
+    g.fillStyle = gr; g.fillRect(0, 0, n, n);
+    return c;
+  };
+  // a lumpy, billowy puff: a few soft blobs clustered together
+  const puff = (n, rgb, blobs, seed) => {
+    const c = canvas(n), g = c.getContext("2d"), h = n / 2;
+    let s = seed * 9301 + 49297;
+    const rnd = () => ((s = (s * 9301 + 49297) % 233280) / 233280);
+    for (let k = 0; k < blobs; k++) {
+      const a = rnd() * 6.283, d = k ? rnd() * n * .2 : 0, r = n * (k ? .17 + rnd() * .16 : .3);
+      const x = h + Math.cos(a) * d, y = h + Math.sin(a) * d;
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, `rgba(${rgb},.55)`); gr.addColorStop(.55, `rgba(${rgb},.28)`); gr.addColorStop(1, `rgba(${rgb},0)`);
+      g.fillStyle = gr; g.fillRect(0, 0, n, n);
+    }
+    return c;
+  };
+  // fire cools from white-hot to yellow, orange, deep red, then almost nothing
+  const RAMP = [[255, 255, 245], [255, 238, 170], [255, 196, 80], [255, 140, 35], [236, 82, 18], [176, 40, 12], [96, 20, 10], [40, 10, 8]];
+  const heat = t => {
+    const f = Math.min(.999, Math.max(0, t)) * (RAMP.length - 1), i = Math.floor(f), u = f - i;
+    return RAMP[i].map((v, j) => Math.round(v + (RAMP[i + 1][j] - v) * u)).join(",");
+  };
+  return () => made || (made = {
+    heat,
+    fire: Array.from({ length: 16 }, (_, ti) => Array.from({ length: 4 }, (_, v) => puff(96, heat(ti / 15), 6, ti * 7 + v + 1))),
+    smoke: Array.from({ length: 4 }, (_, v) => puff(128, "34,30,28", 7, 100 + v)),
+    smokeLit: Array.from({ length: 4 }, (_, v) => puff(128, "120,58,26", 7, 200 + v)),
+    glowWhite: radial(128, [[0, "rgba(255,255,255,1)"], [.2, "rgba(255,250,225,.85)"], [.5, "rgba(255,200,120,.25)"], [1, "rgba(255,160,60,0)"]]),
+    glowOrange: radial(256, [[0, "rgba(255,170,70,.75)"], [.35, "rgba(255,110,30,.3)"], [1, "rgba(255,60,0,0)"]]),
+    glowRed: radial(128, [[0, "rgba(255,90,60,1)"], [.3, "rgba(255,30,10,.55)"], [1, "rgba(255,0,0,0)"]]),
+    ember: radial(32, [[0, "rgba(255,255,230,1)"], [.18, "rgba(255,210,110,.95)"], [.45, "rgba(255,120,30,.35)"], [1, "rgba(255,60,0,0)"]]),
+    ring: radial(256, [[0, "rgba(255,220,180,0)"], [.78, "rgba(255,220,180,0)"], [.9, "rgba(255,236,210,.75)"], [.95, "rgba(255,170,90,.3)"], [1, "rgba(255,120,40,0)"]]),
+  });
+})();
+const fxRand = (a, b) => a + Math.random() * (b - a);
+
+// fire burning inside his picture's black square, behind the cut-out of him
 function startFire(host) {
   if (reduceMotion()) return { stop() {} };
+  const S = FXS();
   const cv = document.createElement("canvas");
   cv.className = "rage-fire";
-  const W = 150, H = 170, dpr = devicePixelRatio || 1;
-  cv.width = W * dpr; cv.height = H * dpr;
+  const size = Math.max(32, host.clientWidth || 40), dpr = Math.min(2, devicePixelRatio || 1);
+  cv.width = cv.height = Math.round(size * dpr);
   host.prepend(cv);
-  const g = cv.getContext("2d"); g.scale(dpr, dpr);
+  const g = cv.getContext("2d");
+  const W = cv.width, H = cv.height;
   const P = [];
-  let alive = true;
-  (function frame() {
+  let alive = true, last = performance.now(), t0 = last;
+  (function frame(now) {
     if (!alive) return;
-    // new flame particles along the bottom and sides of him
-    for (let k = 0; k < 11; k++) {
-      const side = Math.random();
-      P.push({
-        x: W / 2 + (Math.random() - .5) * W * (side < .7 ? .5 : .85),
-        y: H - 14 - Math.random() * (side < .7 ? 12 : 50),
-        vx: (Math.random() - .5) * .7, vy: -(1.4 + Math.random() * 2.6),
-        r: 7 + Math.random() * 12, life: 0, max: 30 + Math.random() * 30, seed: Math.random() * 6.3,
-      });
-    }
+    now = now || performance.now();
+    const f = Math.min(3, Math.max(.4, (now - last) / 16.67)); last = now;
+    const flick = .85 + Math.sin((now - t0) * .013) * .08 + Math.random() * .1;
+    // flames lick up from the bottom of the box
+    for (let k = 0; k < 3 * f; k++) P.push({
+      kind: "flame", x: fxRand(-.05, 1.05) * W, y: H * fxRand(.95, 1.1), vx: fxRand(-.15, .15) * W / 100, vy: -fxRand(.9, 1.9) * H / 100,
+      r: fxRand(.22, .42) * W, life: 0, max: fxRand(32, 52), v: Math.floor(Math.random() * 4), seed: Math.random() * 6.3,
+    });
+    if (Math.random() < .25 * f) P.push({ kind: "ember", x: fxRand(.1, .9) * W, y: H, vx: fxRand(-.3, .3) * W / 100, vy: -fxRand(1, 2.2) * H / 100, life: 0, max: fxRand(40, 70), seed: Math.random() * 6.3 });
     g.globalCompositeOperation = "source-over";
-    g.clearRect(0, 0, W, H);
+    g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
     g.globalCompositeOperation = "lighter";
+    // the heat glow along the bottom
+    g.globalAlpha = .55 * flick;
+    g.drawImage(S.glowOrange, -W * .4, H * .35, W * 1.8, H * 1.3);
     for (let i = P.length - 1; i >= 0; i--) {
       const p = P[i];
-      const t = ++p.life / p.max;
+      p.life += f;
+      const t = p.life / p.max;
       if (t >= 1) { P.splice(i, 1); continue; }
-      p.x += p.vx + Math.sin(p.life * .2 + p.seed) * .7;
-      p.y += p.vy; p.vy *= .992;
-      const r = p.r * (1 - t * .65);
-      const col = t < .18 ? "255,246,210" : t < .45 ? "255,170,40" : t < .75 ? "240,70,15" : "120,20,10";
-      const grad = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
-      grad.addColorStop(0, `rgba(${col},${(1 - t) * .5})`);
-      grad.addColorStop(1, `rgba(${col},0)`);
-      g.fillStyle = grad;
-      g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill();
+      p.x += (p.vx + Math.sin(p.life * .15 + p.seed) * W * .002) * f;
+      p.y += p.vy * f;
+      if (p.kind === "flame") {
+        const r = p.r * (1 - t * .55);
+        g.globalAlpha = Math.min(1, (1 - t) * 1.4) * (t < .08 ? t / .08 : 1) * .9;
+        g.drawImage(S.fire[Math.min(15, Math.floor(t * 15))][p.v], p.x - r, p.y - r, r * 2, r * 2);
+      } else {
+        const r = W * .05 * (1 - t * .5);
+        g.globalAlpha = (1 - t) * (.6 + .4 * Math.sin(p.life * .6 + p.seed));
+        g.drawImage(S.ember, p.x - r, p.y - r, r * 2, r * 2);
+      }
     }
+    g.globalAlpha = 1;
     requestAnimationFrame(frame);
   })();
   return { stop() { alive = false; cv.remove(); } };
 }
 
-// full-screen effects: laser beams, fireballs, sparks, debris, smoke, shockwaves, flashes, shake
+// full-screen effects: eye lasers, explosions, the board breaking apart, shake
 function makeFx() {
+  const S = FXS();
   const cv = document.createElement("canvas");
   cv.className = "laser-canvas";
-  const dpr = devicePixelRatio || 1;
+  const dpr = Math.min(2, devicePixelRatio || 1);
   cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
   document.body.appendChild(cv);
   const vig = document.createElement("div");
@@ -2686,8 +2744,14 @@ function makeFx() {
   document.body.appendChild(vig);
   const g = cv.getContext("2d"); g.scale(dpr, dpr);
   const parts = [], beams = [];
-  let flash = null, shake = 0, alive = true, eyesFn = null;
+  let flash = null, shake = 0, alive = true, eyesFn = null, cracks = null, last = performance.now();
   const shaker = document.querySelector(".board-col");
+  const sprite = (img, x, y, r, a, rot) => {
+    if (a <= 0.003 || r <= .5) return;
+    g.globalAlpha = Math.min(1, a);
+    if (rot) { g.save(); g.translate(x, y); g.rotate(rot); g.drawImage(img, -r, -r, r * 2, r * 2); g.restore(); }
+    else g.drawImage(img, x - r, y - r, r * 2, r * 2);
+  };
   const api = {
     eyes(fn) { eyesFn = fn; },
     beam(eye, to, ms) { beams.push({ eye, to, until: performance.now() + ms }); },
@@ -2695,45 +2759,146 @@ function makeFx() {
     flash(rgb, a, ms) { flash = { rgb, a, t0: performance.now(), ms }; },
     vignette(a) { vig.style.opacity = a; setTimeout(() => (vig.style.opacity = 0), 140); },
     burst(x, y, size = 1, pieceColor = null) {
-      // fireball
-      for (let k = 0; k < 14 * size; k++) {
-        const ang = Math.random() * 6.3, v = Math.random() * 3.2 * size;
-        parts.push({ type: "fire", x, y, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v - .6, r: (10 + Math.random() * 16) * size, life: 0, max: 22 + Math.random() * 16 });
+      const s = size, sq = Math.sqrt(size);
+      // the instant: a white-hot core and a wash of light over everything nearby
+      parts.push({ type: "core", x, y, r: 34 * s, life: 0, max: 11 });
+      parts.push({ type: "light", x, y, r: 150 * sq * (s > 2 ? 1.6 : 1), life: 0, max: 30 + 6 * s });
+      // a soft shockwave
+      parts.push({ type: "ring", x, y, r: 8 * s, vr: 9 * sq, life: 0, max: 20 + 4 * s });
+      // the fireball: billowing puffs that cool from white to orange to red, then turn to smoke
+      for (let k = 0; k < 16 * s; k++) {
+        const a = Math.random() * 6.283, v = fxRand(.6, 3.6) * sq;
+        parts.push({
+          type: "fire", x: x + Math.cos(a) * 4 * s, y: y + Math.sin(a) * 4 * s, vx: Math.cos(a) * v, vy: Math.sin(a) * v * .8 - fxRand(.2, .9),
+          r: fxRand(10, 20) * sq, grow: fxRand(1.4, 2.4), life: 0, max: fxRand(26, 44) * (.85 + .15 * s), v: Math.floor(Math.random() * 4),
+          rot: Math.random() * 6.3, vrot: fxRand(-.04, .04), smoked: false,
+        });
       }
-      // sparks with streaks
-      for (let k = 0; k < 26 * size; k++) {
-        const ang = Math.random() * 6.3, v = (3 + Math.random() * 9) * Math.sqrt(size);
-        parts.push({ type: "spark", x, y, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v - 2, life: 0, max: 18 + Math.random() * 22 });
+      // glowing sparks that streak out and fall
+      for (let k = 0; k < 22 * s; k++) {
+        const a = Math.random() * 6.283, v = fxRand(4, 12) * sq;
+        parts.push({ type: "spark", x, y, px: x, py: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - fxRand(1, 4), life: 0, max: fxRand(16, 34) });
       }
-      // debris: shards of the piece
-      if (pieceColor) for (let k = 0; k < 10; k++) {
-        const ang = Math.random() * 6.3, v = 2 + Math.random() * 7;
-        parts.push({ type: "debris", x, y, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v - 4, rot: Math.random() * 6, vr: (Math.random() - .5) * .6, s: 3 + Math.random() * 6, col: pieceColor, life: 0, max: 45 + Math.random() * 25 });
+      // embers that drift and flicker after it's over
+      for (let k = 0; k < 10 * s; k++) {
+        const a = Math.random() * 6.283, v = fxRand(.5, 3.5) * sq;
+        parts.push({ type: "ember", x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - fxRand(.5, 2), life: 0, max: fxRand(50, 110), seed: Math.random() * 6.3, r: fxRand(2.5, 5) });
       }
-      // smoke
-      for (let k = 0; k < 6 * size; k++) parts.push({ type: "smoke", x: x + (Math.random() - .5) * 20 * size, y, vx: (Math.random() - .5) * .8, vy: -(.4 + Math.random() * .9), r: (12 + Math.random() * 14) * size, life: 0, max: 60 + Math.random() * 40 });
-      // shockwave ring
-      parts.push({ type: "ring", x, y, r: 6, vr: 7 * size, life: 0, max: 22 });
+      // what's left of the piece flies off, smoking
+      if (pieceColor) for (let k = 0; k < 9; k++) {
+        const a = Math.random() * 6.283, v = fxRand(2.5, 8);
+        const n = 3 + Math.floor(Math.random() * 3), sz = fxRand(3, 7);
+        const pts = Array.from({ length: n }, (_, i) => { const aa = i / n * 6.283 + fxRand(-.3, .3), rr = sz * fxRand(.6, 1.2); return [Math.cos(aa) * rr, Math.sin(aa) * rr]; });
+        parts.push({ type: "debris", x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - fxRand(3, 6), rot: Math.random() * 6, vr: fxRand(-.35, .35), pts, col: pieceColor, life: 0, max: fxRand(45, 70) });
+      }
+    },
+    // glowing cracks spread out across the board before it breaks
+    crack(shards, center, ms) { cracks = { shards, center, t0: performance.now(), ms }; },
+    // the board (a picture of it) breaks into these shards and flies apart
+    shatter(snap, rect, shards, center) {
+      cracks = null;
+      const half = rect.width / 2;
+      for (const sh of shards) {
+        const dx = sh.cx - center[0], dy = sh.cy - center[1], d = Math.hypot(dx, dy) || 1, near = 1 - Math.min(1, d / (half * 1.4));
+        const v = fxRand(4, 9) + near * 9;
+        parts.push({
+          type: "shard", snap, rect, pts: sh.pts, ox: sh.cx, oy: sh.cy,
+          x: rect.left + sh.cx, y: rect.top + sh.cy, vx: dx / d * v + fxRand(-1.5, 1.5), vy: dy / d * v - fxRand(3, 8),
+          rot: 0, vr: fxRand(-.16, .16), flip: 0, vflip: fxRand(-.14, .14), sc: 1, vsc: fxRand(-.003, .011),
+          life: 0, max: fxRand(85, 120),
+        });
+      }
     },
     stop() { alive = false; },
   };
-  (function frame() {
-    const now = performance.now();
+  (function frame(now) {
+    now = now || performance.now();
+    const f = Math.min(3, Math.max(.4, (now - last) / 16.67)); last = now;
     g.globalCompositeOperation = "source-over";
+    g.globalAlpha = 1;
     g.clearRect(0, 0, innerWidth, innerHeight);
-    // smoke first (normal blending), then everything bright on top
-    for (const p of parts) if (p.type === "smoke") {
+
+    // --- update everything ---
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const p = parts[i];
+      p.life += f;
       const t = p.life / p.max;
-      g.fillStyle = `rgba(40,36,34,${(1 - t) * .35})`;
-      g.beginPath(); g.arc(p.x, p.y, p.r * (1 + t * 1.6), 0, 7); g.fill();
+      if (t >= 1) { parts.splice(i, 1); continue; }
+      switch (p.type) {
+        case "fire": {
+          const drag = Math.pow(.9, f);
+          p.x += p.vx * f; p.y += p.vy * f; p.vx *= drag; p.vy = p.vy * drag - .07 * f; p.rot += p.vrot * f;
+          if (!p.smoked && t > .45) {   // the fire turns into smoke
+            p.smoked = true;
+            if (Math.random() < .7) parts.push({ type: "smoke", x: p.x, y: p.y, vx: p.vx * .5 + fxRand(-.2, .2), vy: p.vy * .5 - fxRand(.3, .7), r: p.r * p.grow * .8, life: 0, max: fxRand(70, 120), v: Math.floor(Math.random() * 4), rot: Math.random() * 6.3, vrot: fxRand(-.01, .01) });
+          }
+          break;
+        }
+        case "smoke": p.x += p.vx * f; p.y += p.vy * f; p.vy *= Math.pow(.995, f); p.rot += p.vrot * f; break;
+        case "spark": p.px = p.x; p.py = p.y; p.x += p.vx * f; p.y += p.vy * f; p.vy += .32 * f; p.vx *= Math.pow(.97, f); break;
+        case "ember": p.x += (p.vx + Math.sin(p.life * .08 + p.seed) * .4) * f; p.y += p.vy * f; p.vx *= Math.pow(.96, f); p.vy = p.vy * Math.pow(.96, f) - .03 * f; break;
+        case "debris":
+          p.x += p.vx * f; p.y += p.vy * f; p.vy += .38 * f; p.rot += p.vr * f;
+          if (Math.random() < .5 * f) parts.push({ type: "ember", x: p.x, y: p.y, vx: 0, vy: 0, life: 0, max: fxRand(14, 26), seed: 0, r: fxRand(2, 3.5) });
+          break;
+        case "ring": p.r += p.vr * f; p.vr *= Math.pow(.88, f); break;
+        case "shard":
+          p.x += p.vx * f; p.y += p.vy * f; p.vy += .42 * f; p.vx *= Math.pow(.995, f);
+          p.rot += p.vr * f; p.flip += p.vflip * f; p.sc = Math.max(.4, p.sc + p.vsc * f);
+          break;
+      }
     }
-    for (const p of parts) if (p.type === "debris") {
-      g.save(); g.translate(p.x, p.y); g.rotate(p.rot);
-      g.globalAlpha = Math.max(0, 1 - p.life / p.max);
-      g.fillStyle = p.col; g.fillRect(-p.s / 2, -p.s / 2, p.s, p.s * .6);
+
+    // --- smoke (normal blending, under the fire) ---
+    for (const p of parts) if (p.type === "smoke") {
+      const t = p.life / p.max, r = p.r * (1 + t * 1.8), a = (t < .15 ? t / .15 : 1) * (1 - t) * .75;
+      sprite(S.smoke[p.v], p.x, p.y, r, a, p.rot);
+      sprite(S.smokeLit[p.v], p.x, p.y + r * .15, r * .9, a * (1 - t) * .6, p.rot);   // lit from below by the fire
+    }
+    // --- the board's shards ---
+    for (const p of parts) if (p.type === "shard") {
+      const t = p.life / p.max, a = t > .7 ? 1 - (t - .7) / .3 : 1, fl = Math.cos(p.flip);
+      g.save();
+      g.globalAlpha = a;
+      g.translate(p.x, p.y); g.rotate(p.rot); g.scale(p.sc * (Math.abs(fl) < .12 ? .12 * Math.sign(fl || 1) : fl), p.sc);
+      g.beginPath(); p.pts.forEach(([x, y], j) => (j ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath();
+      g.save(); g.clip();
+      g.drawImage(p.snap, -p.ox, -p.oy, p.rect.width, p.rect.height);
+      g.fillStyle = `rgba(0,0,0,${(1 - Math.abs(fl)) * .55})`; g.fill();          // turning away from the light
+      g.restore();
+      g.lineJoin = "round";
+      g.strokeStyle = `rgba(255,${150 + 80 * (1 - t)},90,${Math.max(0, .9 - t * 1.6)})`; g.lineWidth = 1.5; g.stroke();   // red-hot broken edges
       g.restore();
     }
+    // --- debris ---
+    for (const p of parts) if (p.type === "debris") {
+      const t = p.life / p.max;
+      g.save(); g.translate(p.x, p.y); g.rotate(p.rot);
+      g.globalAlpha = Math.max(0, 1 - t * t);
+      g.beginPath(); p.pts.forEach(([x, y], j) => (j ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath();
+      g.fillStyle = p.col; g.fill();
+      g.strokeStyle = `rgba(255,140,40,${(1 - t) * .9})`; g.lineWidth = 1; g.stroke();
+      g.restore();
+    }
+
+    // --- everything bright adds light ---
     g.globalCompositeOperation = "lighter";
+    if (cracks) {
+      const ct = Math.min(1, (now - cracks.t0) / cracks.ms);
+      const reach = ct * 1.25;
+      for (const sh of cracks.shards) {
+        const d = sh.dist;
+        if (d > reach) continue;
+        const a = Math.min(1, (reach - d) * 4) * (.75 + Math.random() * .25);
+        g.beginPath(); sh.pts.forEach(([x, y], j) => (j ? g.lineTo(sh.ax + x, sh.ay + y) : g.moveTo(sh.ax + x, sh.ay + y))); g.closePath();
+        g.lineJoin = "round";
+        g.globalAlpha = a * .16; g.strokeStyle = "rgb(255,80,10)"; g.lineWidth = 6; g.stroke();
+        g.globalAlpha = a * .55; g.strokeStyle = "rgb(255,190,110)"; g.lineWidth = 1; g.stroke();
+      }
+      g.globalAlpha = .5 * ct;
+      const [cx, cy] = cracks.center, R = 260 * ct;
+      g.drawImage(S.glowOrange, cx - R, cy - R, R * 2, R * 2);
+    }
     const eyePts = eyesFn ? eyesFn() : [];
     for (let i = beams.length - 1; i >= 0; i--) {
       const b = beams[i];
@@ -2741,59 +2906,128 @@ function makeFx() {
       const from = eyePts[b.eye] || eyePts[0];
       if (!from) continue;
       const jx = (Math.random() - .5) * 3, jy = (Math.random() - .5) * 3;
-      for (const [w, col] of [[26, "rgba(255,0,0,.12)"], [14, "rgba(255,20,20,.35)"], [7, "rgba(255,80,60,.85)"], [2.6, "rgba(255,245,240,1)"]]) {
-        g.strokeStyle = col; g.lineWidth = w * (0.85 + Math.random() * .3); g.lineCap = "round";
+      g.globalAlpha = 1; g.lineCap = "round";
+      for (const [w, col] of [[24, "rgba(255,0,0,.10)"], [12, "rgba(255,30,20,.30)"], [6, "rgba(255,90,60,.8)"], [2.4, "rgba(255,248,240,1)"]]) {
+        g.strokeStyle = col; g.lineWidth = w * fxRand(.85, 1.15);
         g.beginPath(); g.moveTo(from[0], from[1]); g.lineTo(b.to[0] + jx, b.to[1] + jy); g.stroke();
       }
-      const imp = g.createRadialGradient(b.to[0], b.to[1], 0, b.to[0], b.to[1], 34);
-      imp.addColorStop(0, "rgba(255,255,230,.95)"); imp.addColorStop(.3, "rgba(255,90,40,.6)"); imp.addColorStop(1, "rgba(255,0,0,0)");
-      g.fillStyle = imp; g.beginPath(); g.arc(b.to[0], b.to[1], 34, 0, 7); g.fill();
+      sprite(S.glowRed, b.to[0], b.to[1], 30, 1);
+      sprite(S.glowWhite, b.to[0], b.to[1], 14, 1);
     }
-    // glowing eyes
-    for (const [ex, ey] of eyePts) {
-      const eg = g.createRadialGradient(ex, ey, 0, ex, ey, 16);
-      eg.addColorStop(0, "rgba(255,255,255,1)"); eg.addColorStop(.25, "rgba(255,60,40,.9)"); eg.addColorStop(1, "rgba(255,0,0,0)");
-      g.fillStyle = eg; g.beginPath(); g.arc(ex, ey, 16, 0, 7); g.fill();
-    }
-    for (let i = parts.length - 1; i >= 0; i--) {
-      const p = parts[i];
-      const t = ++p.life / p.max;
-      if (t >= 1) { parts.splice(i, 1); continue; }
-      if (p.type === "fire") {
-        p.x += p.vx; p.y += p.vy; p.vx *= .93; p.vy = p.vy * .93 - .08;
-        const r = p.r * (.6 + t * .9);
-        const col = t < .2 ? "255,250,220" : t < .5 ? "255,170,40" : "230,60,10";
-        const fg = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
-        fg.addColorStop(0, `rgba(${col},${(1 - t) * .7})`); fg.addColorStop(1, `rgba(${col},0)`);
-        g.fillStyle = fg; g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill();
-      } else if (p.type === "spark") {
-        const ox = p.x, oy = p.y;
-        p.x += p.vx; p.y += p.vy; p.vy += .35; p.vx *= .97;
-        g.strokeStyle = `rgba(255,${200 - t * 120},${80 - t * 60},${1 - t})`; g.lineWidth = 2;
-        g.beginPath(); g.moveTo(ox, oy); g.lineTo(p.x, p.y); g.stroke();
-      } else if (p.type === "ring") {
-        p.r += p.vr; p.vr *= .9;
-        g.strokeStyle = `rgba(255,220,180,${(1 - t) * .7})`; g.lineWidth = 3 * (1 - t) + 1;
-        g.beginPath(); g.arc(p.x, p.y, p.r, 0, 7); g.stroke();
-      } else if (p.type === "debris") {
-        p.x += p.vx; p.y += p.vy; p.vy += .4; p.rot += p.vr;
-      } else if (p.type === "smoke") {
-        p.x += p.vx; p.y += p.vy;
+    for (const [ex, ey] of eyePts) { sprite(S.glowRed, ex, ey, 18, .95); sprite(S.glowWhite, ex, ey, 6, 1); }
+
+    for (const p of parts) {
+      const t = p.life / p.max;
+      switch (p.type) {
+        case "light": sprite(S.glowOrange, p.x, p.y, p.r * (.7 + t * .5), Math.pow(1 - t, 2) * .9); break;
+        case "core": sprite(S.glowWhite, p.x, p.y, p.r * (.6 + t * 1.6), Math.pow(1 - t, 1.5) * 1.2); break;
+        case "ring": sprite(S.ring, p.x, p.y, p.r, Math.pow(1 - t, 1.6) * .8); break;
+        case "fire": {
+          const r = p.r * (1 + (p.grow - 1) * Math.sqrt(t)), a = (t < .06 ? t / .06 : 1) * Math.pow(1 - t, 1.3);
+          sprite(S.fire[Math.min(15, Math.floor(Math.pow(t, .8) * 15))][p.v], p.x, p.y, r, a, p.rot);
+          break;
+        }
+        case "spark": {
+          const col = S.heat(t * .7);
+          g.globalAlpha = 1 - t; g.lineCap = "round";
+          g.strokeStyle = `rgba(${col},.35)`; g.lineWidth = 4;
+          g.beginPath(); g.moveTo(p.px - p.vx * .6, p.py - p.vy * .6); g.lineTo(p.x, p.y); g.stroke();
+          g.strokeStyle = `rgb(${col})`; g.lineWidth = 1.4; g.stroke();
+          break;
+        }
+        case "ember": {
+          const fl = .55 + .45 * Math.sin(p.life * .5 + p.seed);
+          sprite(S.ember, p.x, p.y, p.r * (1 - t * .5), (1 - t) * fl);
+          break;
+        }
       }
     }
+    g.globalAlpha = 1;
     if (flash) {
       const ft = (now - flash.t0) / flash.ms;
       if (ft >= 1) flash = null;
-      else { g.globalCompositeOperation = "source-over"; g.fillStyle = `rgba(${flash.rgb},${flash.a * (1 - ft)})`; g.fillRect(0, 0, innerWidth, innerHeight); }
+      else { g.globalCompositeOperation = "source-over"; g.fillStyle = `rgba(${flash.rgb},${flash.a * Math.pow(1 - ft, 2)})`; g.fillRect(0, 0, innerWidth, innerHeight); }
     }
     if (shaker) {
-      if (shake > .4) { shaker.style.transform = `translate(${(Math.random() - .5) * shake}px, ${(Math.random() - .5) * shake}px) rotate(${(Math.random() - .5) * shake * .05}deg)`; shake *= .86; }
+      if (shake > .4) { shaker.style.transform = `translate(${(Math.random() - .5) * shake}px, ${(Math.random() - .5) * shake}px) rotate(${(Math.random() - .5) * shake * .05}deg)`; shake *= Math.pow(.86, f); }
       else { shaker.style.transform = ""; shake = 0; }
     }
     if (alive || parts.length || beams.length || flash) requestAnimationFrame(frame);
     else { cv.remove(); vig.remove(); if (shaker) shaker.style.transform = ""; }
   })();
   return api;
+}
+
+// a picture of the board as it is now (squares, scorch marks), for breaking apart
+async function boardSnapshot(rect) {
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  const c = document.createElement("canvas");
+  c.width = Math.round(rect.width * dpr); c.height = Math.round(rect.height * dpr);
+  const g = c.getContext("2d"); g.scale(dpr, dpr);
+  const W = rect.width, H = rect.height;
+  let drew = false;
+  if (theme.board) {
+    const img = new Image();
+    img.src = boardUrl(theme.board);
+    try { await img.decode(); g.drawImage(img, 0, 0, W, H); drew = true; } catch (e) {}
+  }
+  if (!drew) {
+    const cs = getComputedStyle(document.documentElement);
+    for (let i = 0; i < 64; i++) {
+      const x = i & 7, y = i >> 3;
+      g.fillStyle = (x + y) % 2 ? cs.getPropertyValue("--dark").trim() || "#739552" : cs.getPropertyValue("--light").trim() || "#ebecd0";
+      g.fillRect(x * W / 8, y * H / 8, W / 8 + .5, H / 8 + .5);
+    }
+  }
+  // scorched by the fire
+  g.globalCompositeOperation = "multiply";
+  g.fillStyle = "rgba(150,110,80,.55)"; g.fillRect(0, 0, W, H);
+  g.globalCompositeOperation = "source-over";
+  for (const box of $("fxUnder").querySelectorAll(".fx-box")) {
+    if (!box.querySelector(".scorch")) continue;
+    const x = (parseFloat(box.style.left) / 100 + 1 / 16) * W, y = (parseFloat(box.style.top) / 100 + 1 / 16) * H, r = W / 8 * .75;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, "rgba(12,6,3,.85)"); gr.addColorStop(.4, "rgba(35,18,8,.5)"); gr.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  return c;
+}
+// break a w×h board like glass hit in the middle: cracks run out from the center (spokes) and around it (rings)
+function makeShards(w, h) {
+  const cx = w / 2 + fxRand(-.04, .04) * w, cy = h / 2 + fxRand(-.04, .04) * h;
+  const toEdge = a => {   // distance from the impact to the board's edge along angle a
+    const dx = Math.cos(a), dy = Math.sin(a);
+    const tx = dx > 0 ? (w - cx) / dx : dx < 0 ? -cx / dx : Infinity;
+    const ty = dy > 0 ? (h - cy) / dy : dy < 0 ? -cy / dy : Infinity;
+    return Math.min(tx, ty);
+  };
+  const angs = [];
+  const SP = 15;
+  for (let i = 0; i < SP; i++) angs.push((i + fxRand(-.32, .32)) / SP * 6.283);
+  for (const [x, y] of [[0, 0], [w, 0], [w, h], [0, h]]) angs.push(Math.atan2(y - cy, x - cx));   // spokes into the corners
+  const norm = a => ((a % 6.283) + 6.283) % 6.283;
+  const A = angs.map(norm).sort((p, q) => p - q);
+  const RINGS = [0, .16, .34, .55, .78, 1];
+  // ring points along each spoke (wobbly, so the rings aren't circles)
+  const P = A.map(a => RINGS.map((f, k) => {
+    const d = toEdge(a) * (k === 0 || k === RINGS.length - 1 ? f : f + fxRand(-.06, .06));
+    return [cx + Math.cos(a) * d, cy + Math.sin(a) * d];
+  }));
+  const polys = [];
+  for (let i = 0; i < A.length; i++) {
+    const L = P[i], R = P[(i + 1) % A.length];
+    for (let k = 0; k < RINGS.length - 1; k++) {
+      if (k === 0) { polys.push([L[0], L[1], R[1]]); continue; }
+      const q = [L[k], L[k + 1], R[k + 1], R[k]];
+      if (Math.random() < .45) { if (Math.random() < .5) polys.push([q[0], q[1], q[2]], [q[0], q[2], q[3]]); else polys.push([q[0], q[1], q[3]], [q[1], q[2], q[3]]); }
+      else polys.push(q);
+    }
+  }
+  const half = Math.hypot(w, h) / 2;
+  return polys.map(t => {
+    const x = t.reduce((s, p) => s + p[0], 0) / t.length, y = t.reduce((s, p) => s + p[1], 0) / t.length;
+    return { cx: x, cy: y, pts: t.map(([px, py]) => [px - x, py - y]), dist: Math.hypot(x - cx, y - cy) / half + fxRand(-.05, .05), ix: cx, iy: cy };
+  });
 }
 
 async function laserShow(c) {
@@ -2827,25 +3061,32 @@ async function laserShow(c) {
     fx.shake(7 + n * 3); fx.flash("255,40,20", .12, 110); fx.vignette(.8);
     await sleep(20 + Math.random() * 40);
   }
-  await sleep(350);
-  // the whole board goes
+  // the whole board goes: glowing cracks spread out from the middle, explosions go off along them, then it breaks apart
   const br = boardEl.getBoundingClientRect();
-  playSfx(SFX_BIG[5]); playSfx(SFX_BIG[1]);
-  for (let i = 0; i < 14; i++) {
+  const snap = await boardSnapshot(br);
+  const shards = makeShards(br.width, br.height);
+  shards.forEach(s => { s.ax = br.left + s.cx; s.ay = br.top + s.cy; });
+  const mid = [br.left + shards[0].ix, br.top + shards[0].iy];
+  await sleep(250);
+  playSfx(SFX_BIG[5]);
+  fx.crack(shards, mid, 650);
+  fx.shake(10);
+  for (let i = 0; i < 10; i++) {
     setTimeout(() => {
-      fx.burst(br.left + Math.random() * br.width, br.top + Math.random() * br.height, 1.6);
-      fx.shake(16); fx.vignette(1);
+      const a = Math.random() * 6.283, d = (i + 2) / 12 * br.width * .45;
+      fx.burst(mid[0] + Math.cos(a) * d, mid[1] + Math.sin(a) * d, 1.3);
+      fx.shake(12 + i); fx.vignette(.9);
       if (i % 3 === 0) playSfx(SFX_HITS[i % 6]);
-    }, i * 65);
+    }, 60 + i * 62);
   }
-  setTimeout(() => {
-    fx.burst(br.left + br.width / 2, br.top + br.height / 2, 4);
-    fx.flash("255,240,220", .95, 450); fx.shake(34);
-    boardEl.classList.add("obliterate");
-    playSfx(SFX_BIG[3]);
-  }, 520);
-  await sleep(1700);
-  boardEl.classList.remove("obliterate");
+  await sleep(700);
+  playSfx(SFX_BIG[1]); playSfx(SFX_BIG[3]);
+  boardEl.classList.add("shattered");
+  fx.shatter(snap, br, shards, [shards[0].ix, shards[0].iy]);
+  fx.burst(mid[0], mid[1], 4);
+  setTimeout(() => fx.burst(mid[0] + fxRand(-60, 60), mid[1] + fxRand(-60, 60), 2.2), 90);
+  fx.flash("255,236,210", .9, 500); fx.shake(36); fx.vignette(1);
+  await sleep(1500);
   boardEl.classList.add("scorched");
   obliterated = true;
   animUntil = 0;
