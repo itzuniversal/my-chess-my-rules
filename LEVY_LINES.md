@@ -124,3 +124,57 @@ _When: Didn't take his hanging queen_
 - `warn_free_2.mp3`: Free piece. You left it. Okay.
 
 Already recorded (in `assets/levy/`, unchanged): `oh_my_1`, `oh_my_2`, `warn_mate_1`–`4`, `warn_chairs`, the 10 original rage lines and the 6 original roasts.
+
+## Normal lines (everyday chatter) — save in `assets/levy/normal/`
+
+- `greet_1.mp3`: Welcome back to the channel. Let's play some chess.
+- `greet_2.mp3`: Alright chat, let's see what this person's got.
+- `greet_3.mp3`: Guess the Elo, live edition. Let's go.
+- `vienna_1.mp3`: The Vienna Gambit. Obviously.
+- `vienna_2.mp3`: Vienna Gambit, chat. Here we go.
+- `london_1.mp3`: The London System. Don't tell anyone.
+- `london_2.mp3`: London. Bishop to f4. Every single time.
+- `scandi_1.mp3`: Scandinavian. The queen comes out, chat.
+- `scandi_2.mp3`: 1...d5. You knew it was coming.
+- `kid_1.mp3`: King's Indian setup. Everything goes on g7.
+- `kid_2.mp3`: Fianchetto. Castle. Then we attack.
+- `grunfeld_1.mp3`: Grünfeld. Take the center, I'll blow it up.
+- `grunfeld_2.mp3`: Give me the center. I'll take it back.
+- `move_1.mp3`: I fit 6 bishops up my ass.
+- `move_2.mp3`: Put pressure on the pinned piece.
+- `move_3.mp3`: Develop your pieces, castle your king. It's not complicated, chat.
+- `move_4.mp3`: This is theory. I made a video on it.
+- `move_5.mp3`: Chat, this is NOT a drill.
+- `move_6.mp3`: Hikaru would play this. Probably.
+- `rookSac_1.mp3`: And he sacrifices... THE ROOK!!!!
+- `rookSac_2.mp3`: THE ROOOOOOOOK!
+- `queenSac_1.mp3`: Oh oh oh he sacked the queen ah ah! He sacked the queen ah ah!
+- `zeroElo_1.mp3`: This is zero elo chess.
+- `mateEverywhere_1.mp3`: It's over. You got mate, mate, mate, mate, mate, mate so many ways.
+- `myBrilliant_1.mp3`: Brilliant!!!
+- `capture_1.mp3`: Free material. Thank you.
+- `capture_2.mp3`: I fit 6 bishops up my ass.
+- `capture_3.mp3`: That piece was just sitting there. Undefended.
+- `check_1.mp3`: Check. Pressure, chat.
+- `check_2.mp3`: Check! Where's the king going?
+- `userCheck_1.mp3`: A spite check. Classic.
+- `userCheck_2.mp3`: Okay, okay. They're fighting back.
+- `userCapture_1.mp3`: Hm. Fair trade.
+- `userCapture_2.mp3`: Wait. Did I hang that? Don't clip that.
+- `userBlunder_1.mp3`: CHAT. Did you see that?
+- `userBlunder_2.mp3`: Early queen adventure, undefended pieces... I'm guessing 400.
+- `userBlunder_3.mp3`: That's a Guess the Elo moment right there.
+- `userBlunder_4.mp3`: And that's why you check every capture.
+- `userBlunder_5.mp3`: And it's over. It's so over.
+- `userGreat_1.mp3`: Okay, this person really locked in.
+- `userGreat_2.mp3`: That's a good move. Respect.
+- `userBrilliant_1.mp3`: Brilliant!!!
+- `userBrilliant_2.mp3`: Brilliant!!! This person is locked in.
+- `win_1.mp3`: GG. Now get outta here.
+- `win_2.mp3`: That one's going in the recap video.
+- `win_3.mp3`: And that's the game, chat.
+- `lose_1.mp3`: Okay, this guy really locked in.
+- `lose_2.mp3`: Chat... that did not just happen.
+- `lose_3.mp3`: Well played. I'm reviewing this tonight.
+- `draw_1.mp3`: A draw. I'll take it, chat.
+- `takeback_1.mp3`: Takebacks? Chat, we don't do that here. ...Fine.

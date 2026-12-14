@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
-<meta name="app-version" content="20261214044135">
+<meta name="app-version" content="20261214044902">
 <style>
   :root {
     color-scheme: dark;
@@ -2406,7 +2406,7 @@ const DIALOGUE = {
   },
 };
 
-for (const k in DIALOGUE.gothamchess) if (!DIALOGUE.anguishedlevy[k]) DIALOGUE.anguishedlevy[k] = DIALOGUE.gothamchess[k];
+for (const k in DIALOGUE.gothamchess) if (!DIALOGUE.anguishedlevy[k]) DIALOGUE.anguishedlevy[k] = [...DIALOGUE.gothamchess[k]];
 let bubbleTimer = 0, bubblePriority = 0, lastLine = "";
 const commented = new Set();
 function say(event, priority = 1, chance = 1, color = null) {
@@ -2423,12 +2423,26 @@ function say(event, priority = 1, chance = 1, color = null) {
   let line = lines[Math.floor(Math.random() * lines.length)];
   if (line === lastLine && lines.length > 1) line = lines[(lines.indexOf(line) + 1) % lines.length];
   lastLine = line; bubblePriority = priority;
+  el.classList.remove("rage");
   el.textContent = line;
   el.classList.remove("show"); void el.offsetWidth; el.classList.add("show");
   clearTimeout(bubbleTimer);
   bubbleTimer = setTimeout(() => el.classList.remove("show"), Math.max(2800, line.length * 65));
+  if (bot.rager) levyVoiceNormal(event, lines.indexOf(line), el);
 }
-function hideBubble() { clearTimeout(bubbleTimer); $("bubble").classList.remove("show"); }
+// his everyday lines, if they've been recorded; a missing file just stays silent
+function levyVoiceNormal(event, i, el) {
+  if (i < 0) return;
+  const a = new Audio(`assets/levy/normal/${event}_${i + 1}.mp3`);
+  levyAudio = a;
+  a.onloadedmetadata = () => {   // keep the bubble up for as long as he's talking
+    clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(() => el.classList.remove("show"), a.duration * 1000 + 700);
+  };
+  a.onerror = () => { if (levyAudio === a) levyAudio = null; };
+  a.play().catch(() => { if (levyAudio === a) levyAudio = null; });
+}
+function hideBubble() { clearTimeout(bubbleTimer); $("bubble").classList.remove("show", "rage"); }
 
 /* ---------- mates on the board (for GothamChess's "mate everywhere") ---------- */
 // only moves that give check can mate, so test those first (cheap), then look for escapes
@@ -3714,6 +3728,7 @@ $("undoBtn").onclick = () => {
       levy.turnAt = performance.now();
       if (levy.undos >= 6) setTimeout(() => levyRage("undoSpam"), 300);
       else if (levy.undos === 4) levySay("warnUndo");
+      else if (levy.undos < 4) say("takeback", 1, 0.6);
     } else if (!spectating()) say("takeback", 1, 0.6);
   }
   render();
