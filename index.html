@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
-<meta name="app-version" content="20261214192013">
+<meta name="app-version" content="20261214192757">
 <style>
   :root {
     color-scheme: dark;
@@ -2728,7 +2728,17 @@ function clearArrows() { const svg = $("arrows"); if (svg) svg.innerHTML = ""; }
 
 /* ---------- Anguished Levy: what sets him off ---------- */
 // the color he plays when he's your opponent (null otherwise)
-const levyColor = () => (isBotGame() && !spectating() && mode.bot && mode.bot.rager) ? other(mode.human) : null;
+// Levy's side: against you, or in Bot vs Bot against another bot (Levy vs Levy just plays chess)
+function levyColor() {
+  if (!isBotGame()) return null;
+  if (spectating()) {
+    const w = !!(mode.bots.w && mode.bots.w.rager), b = !!(mode.bots.b && mode.bots.b.rager);
+    return w && !b ? "w" : b && !w ? "b" : null;
+  }
+  return mode.bot && mode.bot.rager ? other(mode.human) : null;
+}
+// the one he's watching (you, or the bot he's playing)
+const levyVictim = () => { const c = levyColor(); return c ? other(c) : null; };
 let levy = null;   // per-game memory
 function levyReset() {
   levy = {
@@ -2847,13 +2857,13 @@ function levyWatchRating(i, cls) {
 // a draw (repetition, 50 moves, no material) when you were clearly winning
 function levyDrawWhileWinning() {
   const i = game.history.length - 1, e = evalAt(i);
-  return e && expectedPoints(e.cp, mode.human) >= 0.85;
+  return e && expectedPoints(e.cp, levyVictim()) >= 0.85;
 }
 const sqIndex = name => (8 - +name[1]) * 8 + FILES.indexOf(name[0]);
 boardEl.addEventListener("pointermove", () => { if (levy) levy.activeAt = performance.now(); });
 // nobody's home
 setInterval(() => {
-  if (!levy || raging || game.result || document.hidden || !levyColor() || game.state.turn !== mode.human) return;
+  if (!levy || raging || game.result || document.hidden || !levyColor() || spectating() || game.state.turn !== mode.human) return;
   const idle = performance.now() - Math.max(levy.turnAt, levy.activeAt);
   if (idle > 90000) levyRage("afk");
   else if (idle > 45000 && !levy.afkWarned) { levy.afkWarned = true; levySay("warnAfk"); }
@@ -3455,7 +3465,7 @@ function commentOnRatings() {
   // Levy goes over every one of your moves as it gets rated, even ones from a while ago
   if (levyColor() && !raging && !game.result) {
     for (let i = 0; i < n; i++) {
-      if (game.history[i].state.turn !== mode.human || levy.counted.has(i)) continue;
+      if (game.history[i].state.turn !== levyVictim() || levy.counted.has(i)) continue;
       const cls = classifyMove(i);
       if (!cls) continue;
       const why = levyWatchRating(i, cls);
@@ -3470,7 +3480,7 @@ function commentOnRatings() {
     commented.add(key);
     const mover = game.history[i].state.turn, opp = other(mover);
     const moverBot = botFor(mover), oppBot = botFor(opp);
-    if (levyColor() && mover === mode.human && !raging) {
+    if (levyColor() && mover === levyVictim() && !raging) {
       const why = levyWatchRating(i, cls);
       if (why) { levyRage(why); return; }
     }
@@ -3752,13 +3762,14 @@ function commit(m, opts = {}) {
   // "self" = the side at the bottom of the board, "opponent" = the side at the top
   const mover = game.state.turn, isSelf = mover === (flipped ? "b" : "w");
   clearArrows();
-  let levyWhy = levyColor() && !byBot && !raging ? levyWatchMove(m, !!opts.premove) : null;
+  const levyWatching = !!levyColor() && mover === levyVictim() && !raging;
+  let levyWhy = levyWatching ? levyWatchMove(m, !!opts.premove) : null;
   const san = game.play(m);
-  if (levyColor() && !byBot && !raging) {
+  if (levyWatching) {
     if (!levyWhy && game.result && !game.result.winner && levyDrawWhileWinning()) levyWhy = "threwDraw";
     if (levyWhy && game.result && !game.result.winner) game.result = null;   // no draw: he's not done with you
   }
-  if (levyColor() && levy && game.state.turn === mode.human) { levy.turnAt = performance.now(); levy.afkWarned = false; }
+  if (levyColor() && levy && game.state.turn === levyVictim()) { levy.turnAt = performance.now(); levy.afkWarned = false; }
   if (selPremove) selPremove = false;   // a waiting piece that was picked up is now simply selected
   else selected = -1;
   render();
