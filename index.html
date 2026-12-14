@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
-<meta name="app-version" content="20261214025515">
+<meta name="app-version" content="20261214030340">
 <style>
   :root {
     color-scheme: dark;
@@ -1239,7 +1239,7 @@ function runPremove() {
     if (game.history.length !== ply || premoves[0] !== pm) return;   // something changed (undo, new game)
     premoves.shift();
     if (selPremove) { selected = -1; selPremove = false; }
-    commit(move, { instant: true });   // the piece is already drawn on its target square
+    commit(move, { instant: true, premove: true });   // the piece is already drawn on its target square
   }, 200);
 }
 
@@ -1416,7 +1416,7 @@ const winFor = (cp, color) => color === "w" ? winChance(cp) : 1 - winChance(cp);
 // advantage into a win more reliably. Their exact model isn't published; this follows the same idea:
 // a steeper curve for higher ratings.
 const HUMAN_RATING = 1500;
-const ratingOf = color => { const b = botFor(color); return b ? (typeof b.rating === "number" ? b.rating : 250) : HUMAN_RATING; };
+const ratingOf = color => { const b = botFor(color); return b ? (typeof b.elo === "number" ? b.elo : typeof b.rating === "number" ? b.rating : 250) : HUMAN_RATING; };
 function expectedPoints(cp, color) {
   const r = ratingOf(color);
   const k = 0.00368208 * Math.min(1.6, Math.max(0.6, 0.55 + r / 3000));
@@ -1765,9 +1765,9 @@ const BOTS = [
     photo: "assets/bots/wittyalien.jpg",
     blurb: "Farms brilliants: always goes for the Alien Gambit with White and plays any sacrifice that still holds up.",
     disclaimer: "Fan-made bot. Not made, endorsed or affiliated with Witty Alien." },
-  { id: "anguishedlevy", name: "Anguished Levy", rating: 3000, skill: 20, movetime: 1200, repertoire: true, rager: true,
+  { id: "anguishedlevy", name: "Anguished Levy", rating: "3000...?", elo: 3000, skill: 20, movetime: 1200, repertoire: true, rager: true,
     photo: "assets/bots/anguishedlevy.jpg",
-    blurb: "Levy, but one bad decision away from losing it. Plays like GothamChess until you do something truly stupid: hover the right move and play the wrong one, undo a good move for a worse one, repeat a blunder, waste a sacrifice, miss mate in one... Then the lasers come out.",
+    blurb: "Levy, but one bad decision away from losing it. Plays like GothamChess until you do something truly stupid: hover the right move and play the wrong one, undo a good move for a worse one, repeat a blunder, waste a sacrifice, miss mate in one, stalemate him, bongcloud, hang your queen, ignore en passant, go AFK... and a LOT more. Then the lasers come out.",
     disclaimer: "Fan-made parody bot. Not made, endorsed or affiliated with Levy Rozman / GothamChess." },
   { id: "pip", name: "Pip", rating: 400, skill: 0, depth: 1, color: "#7fa650",
     style: { depth: 2, lines: 14, temp: 900, blunder: .55 },
@@ -2325,6 +2325,30 @@ const DIALOGUE = {
     rage_sameBlunder: ["YOU UNDID THE BLUNDER... TO PLAY THE EXACT SAME BLUNDER AGAIN?! WHAT THE FUCK?!"],
     rage_wastedSac: ["YOU SACRIFICED A PIECE AND THEN DID NOTHING WITH IT?! WHAT WAS THE PLAN?! WHAT WAS THE FUCKING PLAN?!"],
     rage_blunders: ["THREE BLUNDERS. THREE. ARE YOU FUCKING STUPID?!"],
+    rage_stalemate: ["STALEMATE?! YOU WERE WINNING! YOU HAD EVERYTHING! AND YOU GAVE ME NO SQUARES?! IT'S A DRAW! A FUCKING DRAW!"],
+    rage_threwDraw: ["YOU WERE COMPLETELY WINNING AND YOU DREW?! HOW?! HOW DO YOU DO THAT?! EXPLAIN IT TO ME! SLOWLY!"],
+    rage_bongcloud: ["THE BONGCLOUD?! AGAINST ME?! YOU THINK YOU'RE MAGNUS?! YOU'RE NOT MAGNUS! YOU'RE NOT EVEN MAGNUS'S CAT!"],
+    rage_kingWalk: ["WHERE IS YOUR KING GOING?! IT'S NOT A FUCKING TOURIST! STOP TAKING IT ON VACATION!"],
+    rage_queenParty: ["HOW MANY TIMES ARE YOU GOING TO MOVE YOUR QUEEN?! DEVELOP YOUR PIECES! YOU HAVE OTHER PIECES! THEY'RE RIGHT THERE!"],
+    rage_onePiece: ["YOU'VE MOVED THE SAME PIECE FIVE TIMES IN A ROW! THE OTHER PIECES ARE WATCHING! THEY'RE BORED! THEY'RE LEAVING!"],
+    rage_underpromo: ["YOU UNDERPROMOTED?! WHY?! THE QUEEN WAS RIGHT THERE! THE QUEEN IS ALWAYS RIGHT THERE! WHAT IS WRONG WITH YOU?!"],
+    rage_allowMate: ["YOU JUST LET ME MATE YOU IN ONE! YOU HAD OTHER MOVES! ANY OTHER MOVE! LITERALLY ANY OTHER MOVE!"],
+    rage_enPassant: ["GOOGLE EN PASSANT! GOOGLE IT! RIGHT NOW! THE BEST MOVE WAS EN PASSANT AND YOU DIDN'T EVEN SEE IT!"],
+    rage_afk: ["ARE YOU STILL THERE?! DID YOU FALL ASLEEP?! I'M SITTING HERE WAITING FOR YOU LIKE AN IDIOT!"],
+    rage_premoveBlunder: ["YOU PREMOVED A BLUNDER?! YOU DIDN'T EVEN LOOK?! YOU JUST CLICKED AND PRAYED?!"],
+    rage_thoughtForever: ["YOU THOUGHT FOR THAT LONG... AND YOU PLAYED THAT?! WHAT WERE YOU THINKING ABOUT?! LUNCH?!"],
+    rage_hungQueen: ["YOU HUNG YOUR QUEEN! YOUR QUEEN! THE MOST IMPORTANT PIECE! JUST SITTING THERE! FOR FREE!"],
+    rage_badSac: ["THAT'S NOT A SACRIFICE. THAT'S A DONATION. YOU JUST GAVE ME A PIECE BECAUSE YOU FELT LIKE IT."],
+    rage_spiteCheck: ["PATZER SEES CHECK, PATZER GIVES CHECK! AND NOW YOU'RE DOWN A PIECE! WAS IT WORTH IT?!"],
+    rage_threwWin: ["YOU WERE TOTALLY WINNING! TOTALLY! AND NOW YOU'RE NOT! HOW DO YOU THROW THAT?! HOW?!"],
+    rage_undoSpam: ["STOP PRESSING UNDO! THIS ISN'T A VIDEO GAME! THERE ARE NO SAVE POINTS IN CHESS!"],
+    rage_missedFree: ["I KEEP GIVING YOU FREE STUFF AND YOU KEEP NOT TAKING IT! WHAT DO YOU WANT?! A GIFT CARD?!"],
+    rage_ignoredQueen: ["MY QUEEN WAS HANGING! IT WAS FREE! IT WAS LITERALLY FREE AND YOU DIDN'T TAKE IT! ARE YOU BLIND?!"],
+    warnKing: ["Why is your king walking around?", "Put the king back. Castle. Please."],
+    warnQueen: ["That's a lot of queen moves.", "Develop something that isn't the queen. Please."],
+    warnAfk: ["Hello? It's your move.", "Are you there? It's your move."],
+    warnUndo: ["That's a lot of undos.", "Stop. Pressing. Undo."],
+    warnFree: ["That was free. You didn't take it.", "Free piece. You left it. Okay."],
     ohMy: ["OH. MY. [unintelligible]", "OH. MY. [unintelligible]"],
     roast: [
       "YOU SHOULD BE DISOWNED BY YOURSELF. LOOK IN THE MIRROR AND TELL THAT PERSON THEY'RE NO LONGER WELCOME IN YOUR FAMILY.",
@@ -2478,19 +2502,55 @@ function clearArrows() { const svg = $("arrows"); if (svg) svg.innerHTML = ""; }
 const levyColor = () => (isBotGame() && !spectating() && mode.bot && mode.bot.rager) ? other(mode.human) : null;
 let levy = null;   // per-game memory
 function levyReset() {
-  levy = { missedMates: 0, chairs: 0, blunders: 0, lastMove: null, sacPly: -1, undone: {}, hoverBest: {}, counted: new Set() };
+  levy = {
+    missedMates: 0, chairs: 0, blunders: 0, lastMove: null, sacPly: -1, undone: {}, hoverBest: {}, counted: new Set(),
+    kingMoves: 0, queenMoves: 0, samePiece: 0, undos: 0, misses: 0, premoved: {}, think: {},
+    turnAt: performance.now(), activeAt: 0, afkWarned: false,
+  };
   turnHover.clear();
 }
 const turnHover = new Set();   // moves you dragged over this turn (uci)
 const uciFT = (from, to) => sqName(from) + sqName(to);
 
 // checked right before your move is played; returns a rage reason, or null
-function levyWatchMove(m) {
+function levyWatchMove(m, premove = false) {
   const s = game.state, ply = game.history.length, u = uciFT(m.from, m.to);
   const mates = matesInOne(s).map(x => uciFT(x.from, x.to));
   const mated = mates.includes(u);
+  const piece = s.board[m.from], t = typeOf(piece), n = applyMove(s, m), myPly = ply >> 1;
+  const queensOn = s.board.some(p => p && typeOf(p) === "q");
+  if (premove) levy.premoved[ply] = true;
+  levy.think[ply] = performance.now() - Math.max(levy.turnAt, 0);
   let reason = null;
-  if (mates.length && !mated) {
+  // things that are bad no matter what the engine says
+  const theirMoves = legalMoves(n);
+  if (!theirMoves.length && !inCheck(n)) reason = "stalemate";
+  else if (t === "k" && !m.flag && myPly < 3) reason = "bongcloud";
+  else if (m.promo && "br".includes(m.promo)) {
+    const asQueen = applyMove(s, { ...m, promo: "q" });
+    if (legalMoves(asQueen).length || inCheck(asQueen)) reason = "underpromo";
+  }
+  if (!reason && !mated && theirMoves.length && matesInOne(n, true).length) {
+    // you let him mate you in one, when you had a move that didn't
+    if (legalMoves(s).some(x => { const k = applyMove(s, x); return !matesInOne(k, true).length; })) reason = "allowMate";
+  }
+  if (!reason && t === "k" && !m.flag && queensOn && ply < 40) {
+    levy.kingMoves++;
+    if (levy.kingMoves >= 3) reason = "kingWalk";
+    else if (levy.kingMoves === 2) levySay("warnKing");
+  }
+  if (!reason && t === "q" && ply < 20) {
+    levy.queenMoves++;
+    if (levy.queenMoves >= 5) reason = "queenParty";
+    else if (levy.queenMoves === 3) levySay("warnQueen");
+  }
+  // en passant was the best move and you didn't play it
+  const e00 = evalAt(ply);
+  if (!reason && e00 && e00.best && e00.best.slice(0, 4) !== u) {
+    const best = legalMoves(s).find(x => uciFT(x.from, x.to) === e00.best.slice(0, 4));
+    if (best && best.flag === "ep") reason = "enPassant";
+  }
+  if (!reason && mates.length && !mated) {
     if (s.board[m.to] && typeOf(s.board[m.to]) === "q") reason = "queenNotMate";        // took the queen instead of mating
     else if (mates.some(x => turnHover.has(x))) reason = "hoverMate";                  // hovered the mate, played something else
     else if (levy.undone[ply] && levy.undone[ply].mate) reason = "undoMate";           // undid a mate
@@ -2503,6 +2563,9 @@ function levyWatchMove(m) {
     if (levy.chairs >= 3) reason = "musicalChairs";
     else if (levy.chairs === 2) levySay("warnChairs", 0);
   }
+  // the same piece, over and over, in the opening
+  levy.samePiece = prev && prev.to === m.from ? levy.samePiece + 1 : 1;
+  if (!reason && levy.samePiece >= 5 && ply < 30) reason = "onePiece";
   levy.lastMove = { from: m.from, to: m.to };
   // hovered Stockfish's best move but played something else: judged once this move is rated
   const e0 = evalAt(ply);
@@ -2523,12 +2586,51 @@ function levyWatchRating(i, cls) {
   if (levy.hoverBest[i] && bad) return "hoverBest";
   if (levy.sacPly >= 0 && i === levy.sacPly + 2 && bad) return "wastedSac";
   if (isSacrifice(h.state, h.move) && ["brilliant", "great", "best", "excellent", "interesting"].includes(cls)) levy.sacPly = i;
+  const before = evalAt(i), after = evalAt(i + 1), me = h.state.turn;
+  const epB = before ? expectedPoints(before.cp, me) : null, epA = after ? expectedPoints(after.cp, me) : null;
+  // his queen was free and you didn't take it
+  if (bad && before && before.best) {
+    const to = sqIndex(before.best.slice(2, 4)), victim = h.state.board[to];
+    if (victim && victim === other(me) + "q" && uciOf(h.move).slice(0, 4) !== before.best.slice(0, 4)) return "ignoredQueen";
+  }
+  if (cls === "blunder") {
+    if (levy.premoved[i]) return "premoveBlunder";
+    if (levy.think[i] > 30000) return "thoughtForever";
+    // his best reply takes your queen
+    if (after && after.best) {
+      const to = sqIndex(after.best.slice(2, 4));
+      if (applyMove(h.state, h.move).board[to] === me + "q") return "hungQueen";
+    }
+    if (isSacrifice(h.state, h.move)) return "badSac";
+    if (inCheck(applyMove(h.state, h.move))) return "spiteCheck";
+  }
+  if (epB != null && epA != null && epB >= 0.9 && epA <= 0.45) return "threwWin";
+  if (cls === "miss") {
+    levy.misses++;
+    if (levy.misses >= 3) return "missedFree";
+    levySay("warnFree");
+  }
   if (cls === "blunder" && ++levy.blunders >= 3) return "blunders";
   return null;
 }
+// a draw (repetition, 50 moves, no material) when you were clearly winning
+function levyDrawWhileWinning() {
+  const i = game.history.length - 1, e = evalAt(i);
+  return e && expectedPoints(e.cp, mode.human) >= 0.85;
+}
+const sqIndex = name => (8 - +name[1]) * 8 + FILES.indexOf(name[0]);
+boardEl.addEventListener("pointermove", () => { if (levy) levy.activeAt = performance.now(); });
+// nobody's home
+setInterval(() => {
+  if (!levy || raging || game.result || document.hidden || !levyColor() || game.state.turn !== mode.human) return;
+  const idle = performance.now() - Math.max(levy.turnAt, levy.activeAt);
+  if (idle > 90000) levyRage("afk");
+  else if (idle > 45000 && !levy.afkWarned) { levy.afkWarned = true; levySay("warnAfk"); }
+}, 1000);
 
 // remember what you undid (so a worse replacement, or the same blunder again, can be caught)
 function levyRememberUndo() {
+  levy.undos++;
   const h = game.history[game.history.length - 1];
   if (!h || h.state.turn !== mode.human) return;
   const ply = game.history.length - 1;
@@ -3101,6 +3203,16 @@ async function laserShow(c) {
 function commentOnRatings() {
   if (!isBotGame()) return;
   const n = game.history.length;
+  // Levy goes over every one of your moves as it gets rated, even ones from a while ago
+  if (levyColor() && !raging && !game.result) {
+    for (let i = 0; i < n; i++) {
+      if (game.history[i].state.turn !== mode.human || levy.counted.has(i)) continue;
+      const cls = classifyMove(i);
+      if (!cls) continue;
+      const why = levyWatchRating(i, cls);
+      if (why) { levyRage(why); return; }
+    }
+  }
   for (let i = Math.max(0, n - 2); i < n; i++) {
     const key = keyAt(i + 1);
     if (commented.has(key)) continue;
@@ -3350,8 +3462,13 @@ function commit(m, opts = {}) {
   // "self" = the side at the bottom of the board, "opponent" = the side at the top
   const mover = game.state.turn, isSelf = mover === (flipped ? "b" : "w");
   clearArrows();
-  const levyWhy = levyColor() && !byBot && !raging ? levyWatchMove(m) : null;
+  let levyWhy = levyColor() && !byBot && !raging ? levyWatchMove(m, !!opts.premove) : null;
   const san = game.play(m);
+  if (levyColor() && !byBot && !raging) {
+    if (!levyWhy && game.result && !game.result.winner && levyDrawWhileWinning()) levyWhy = "threwDraw";
+    if (levyWhy && game.result && !game.result.winner) game.result = null;   // no draw: he's not done with you
+  }
+  if (levyColor() && levy && game.state.turn === mode.human) { levy.turnAt = performance.now(); levy.afkWarned = false; }
   if (selPremove) selPremove = false;   // a waiting piece that was picked up is now simply selected
   else selected = -1;
   render();
@@ -3582,7 +3699,11 @@ $("undoBtn").onclick = () => {
     if (spectating()) { mode.paused = true; renderMatchBar(); }   // match: step back one move and pause
     // against a bot, go back to your own turn
     else if (isBotGame() && game.state.turn !== mode.human && game.history.length) game.undo();
-    if (!spectating()) say("takeback", 1, 0.6);
+    if (!spectating() && levyColor() && levy) {
+      levy.turnAt = performance.now();
+      if (levy.undos >= 6) setTimeout(() => levyRage("undoSpam"), 300);
+      else if (levy.undos === 4) levySay("warnUndo");
+    } else if (!spectating()) say("takeback", 1, 0.6);
   }
   render();
   analyzeLoop();
