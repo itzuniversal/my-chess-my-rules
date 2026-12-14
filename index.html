@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
-<meta name="app-version" content="20261214005710">
+<meta name="app-version" content="20261214010819">
 <style>
   :root {
     color-scheme: dark;
@@ -1794,7 +1794,7 @@ function repertoireMoves(bot) {
   if (b[34] === "wp" && b[42] === "wn") return { name: "grunfeld", moves: ["g8f6", "g7g6", "d7d5", "f8g7", "e8g8", "c7c5"] };
   return { name: "kid", moves: ["g8f6", "g7g6", "f8g7", "d7d6", "e8g8", "e7e5", "b8d7"] };
 }
-let pendingOpeningLine = null;
+let pendingOpeningLine = null, pendingSpice = false;
 
 async function chooseBotMove(bot) {
   const key = keyAt(game.history.length);
@@ -1869,15 +1869,37 @@ async function farmBrilliant(key, moves) {
   }
   const t0 = performance.now();
   const deep = player.full ? 13 : 9;
-  const cand = await rank(s, key, deep, 10);
+  const cand = await rank(s, key, deep, 14);
   if (!cand.length) return moves[Math.floor(Math.random() * moves.length)];
   const best = cand[0];
   // 1) a Brilliant right now
   const now = brilliantIn(s, cand);
   if (now) return now.m;
-  // 2) a move that sets one up: after the opponent's expected reply, a Brilliant is waiting
+  // 2) completely winning? Then no sacrifice can count as Brilliant (chess.com's rule), so he hands
+  //    back just enough advantage to get the game into Brilliant range, never below equal,
+  //    picking the sharpest way to do it. Brilliants come first.
+  if (best.w >= 0.86) {
+    const zone = cand.filter(c => c.w >= 0.52 && c.w < 0.84);
+    const pool = zone.length ? zone : cand.filter(c => c.w >= 0.52).sort((a, b) => a.w - b.w).slice(0, 2);
+    if (pool.length) {
+      const theirKing = kingSquare(s.board, other(me));
+      const sharp = c => {
+        const n = applyMove(s, c.m);
+        let a = 0;
+        if (inCheck({ ...n, turn: other(me) })) a += 2;
+        if (isSacrifice(s, c.m)) a += 3;
+        const dist = Math.max(Math.abs((c.m.to >> 3) - (theirKing >> 3)), Math.abs((c.m.to & 7) - (theirKing & 7)));
+        a += Math.max(0, 4 - dist) * .6;
+        return a + (zone.length ? 0 : -c.w);   // outside the zone: the one closest to it
+      };
+      pool.sort((a, b) => sharp(b) - sharp(a));
+      if (pool[0] !== best) pendingSpice = true;
+      return pool[0].m;
+    }
+  }
+  // 3) a move that sets one up: after the opponent's expected reply, a Brilliant is waiting
   //    (only the top 2 candidates, and only while he still has time to think)
-  const near = cand.filter(c => best.w - c.w <= 0.04 && c.pv.length >= 2).slice(0, 2);
+  const near = cand.filter(c => best.w - c.w <= 0.06 && c.pv.length >= 2).slice(0, 3);
   for (const c of near) {
     if (performance.now() - t0 > 1600) break;
     const s1 = applyMove(s, c.m);
@@ -1887,10 +1909,10 @@ async function farmBrilliant(key, moves) {
     const next = await rank(s2, `${key} ${c.pv[0]} ${c.pv[1]}`, player.full ? 10 : 7, 8);
     if (brilliantIn(s2, next)) return c.m;
   }
-  // 3) a near-best sacrifice still makes things sharp
+  // 4) a near-best sacrifice still makes things sharp
   const spicy = cand.find(c => isSacrifice(s, c.m) && best.w - c.w <= 0.05 && c.w >= 0.4);
   if (spicy && Math.random() < .6) return spicy.m;
-  // 4) otherwise the most aggressive near-best move (checks, captures, pieces heading at the king)
+  // 5) otherwise the most aggressive near-best move (checks, captures, pieces heading at the king)
   const theirKing = kingSquare(s.board, other(me));
   const aggression = c => {
     const n = applyMove(s, c.m);
@@ -2207,6 +2229,12 @@ const DIALOGUE = {
       "*rips shirt off* BRILLIANT!!!!",
       "Take it. I DARE you.",
       "Material is temporary. Brilliants are forever.",
+    ],
+    spice: [
+      "Too winning. No brilliants possible. Let's spice it up.",
+      "Winning is boring. Brilliants are forever.",
+      "Chat, I'm giving it back. Trust the alien.",
+      "Let's make this interesting again.",
     ],
     myBrilliant: [
       "*rips shirt off* BRILLIANT!!!!",
@@ -2647,7 +2675,9 @@ function commit(m, opts = {}) {
   } else if (moverBot && pendingOpeningLine) {
     say(pendingOpeningLine, 2, 1, mover); pendingOpeningLine = null;
   } else if (moverBot && moverBot.brilliantFarmer && anySac) {
-    say("sac", 2, 1, mover);
+    say("sac", 2, 1, mover); pendingSpice = false;
+  } else if (moverBot && moverBot.brilliantFarmer && pendingSpice) {
+    say("spice", 2, 0.5, mover); pendingSpice = false;
   } else if (typeOf(m.promo ? "x" : prevPiece) === "r" && rookSac && (moverBot || oppBot)) {
     say("rookSac", 2, 1, moverBot ? mover : oppColor);
   } else if (moverBot) {
