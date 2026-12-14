@@ -1,4 +1,4 @@
-# Witty Alien — lines to record
+# Witty Alien: lines to record
 
 Save each recording as an MP3 named exactly as shown, in `assets/witty/`.
 Until a file exists, the game just shows that line as text in his speech bubble.

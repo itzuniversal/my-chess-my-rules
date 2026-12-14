@@ -1,4 +1,4 @@
-# Anguished Levy — lines to record
+# Anguished Levy: lines to record
 
 Save each recording as an MP3 named exactly as shown, in `assets/levy/v2/`.
 Until a file exists, the game just shows that line as text in his speech bubble.
@@ -125,7 +125,7 @@ _When: Didn't take his hanging queen_
 
 Already recorded (in `assets/levy/`, unchanged): `oh_my_1`, `oh_my_2`, `warn_mate_1`–`4`, `warn_chairs`, the 10 original rage lines and the 6 original roasts.
 
-## Normal lines (everyday chatter) — save in `assets/levy/normal/`
+## Normal lines (everyday chatter), save in `assets/levy/normal/`
 
 - `greet_1.mp3`: Welcome back to the channel. Let's play some chess.
 - `greet_2.mp3`: Alright chat, let's see what this person's got.

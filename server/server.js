@@ -1,4 +1,4 @@
-// My Chess My Rules — engine server.
+// My Chess My Rules: engine server.
 // Runs the official Stockfish binary and answers search requests from the game over HTTP.
 // No dependencies: plain Node 18+.
 //

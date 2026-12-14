@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
-<meta name="app-version" content="20261214192757">
+<meta name="app-version" content="20261214193626">
 <style>
   :root {
     color-scheme: dark;
@@ -580,7 +580,7 @@
 <script src="assets/pieces.js"></script>
 <script>
 /* ======================================================================
-   ENGINE — pure rules, no DOM.
+   ENGINE: pure rules, no DOM.
    Board: 64-length array, index 0 = a8, 63 = h1. Pieces are strings like
    "wp", "bk" (color + type). Types: p n b r q k.
    ====================================================================== */
@@ -787,12 +787,12 @@ function toSAN(s, m, legal, bare) {
 }
 
 /* ======================================================================
-   GAME — state, history, result detection.
+   GAME: state, history, result detection.
    ====================================================================== */
 const game = {
   reset() {
     this.state = initialState();
-    this.history = [];         // [{ state, move, san }] — state BEFORE the move
+    this.history = [];         // [{ state, move, san }], state BEFORE the move
     this.reps = new Map([[positionKey(this.state), 1]]);
     this.lastMove = null;
     this.result = null;
@@ -1060,7 +1060,7 @@ function renderStatus() {
   const s = game.state;
   el.classList.remove("alert");
   if (game.result) {
-    el.textContent = `${game.result.title} — ${game.result.reason}`;
+    el.textContent = `${game.result.title} ${game.result.reason}`;
     el.classList.add("alert");
   } else if (inCheck(s)) {
     el.textContent = `${s.turn === "w" ? "White" : "Black"} is in check!`;
@@ -1254,7 +1254,7 @@ function runPremove() {
 }
 
 /* ======================================================================
-   STOCKFISH — runs in a Web Worker, loaded from the jsDelivr CDN.
+   STOCKFISH: runs in a Web Worker, loaded from the jsDelivr CDN.
    Two engines: one analyses every position (eval bar + move labels),
    one plays for the bots.
    ====================================================================== */
@@ -1762,7 +1762,7 @@ function tweenEvalNumber(el, label) {
 }
 
 /* ======================================================================
-   MAIA 3 — a neural network trained on human games (maiachess.com, CSSLab,
+   MAIA 3: a neural network trained on human games (maiachess.com, CSSLab,
    GPL-3.0). Given the position and both players' ratings it says how likely a
    human of that rating is to play each move. The bots sample from that.
    Model and runtime load from their public homes the first time a Maia bot is
@@ -3448,7 +3448,6 @@ async function laserShow(c, still = () => true) {
   fx.flash("255,236,210", .9, 500); fx.shake(36); fx.vignette(1);
   await sleep(1500);
   if (!still()) return fx.kill();
-  boardEl.classList.add("scorched");
   obliterated = true;
   animUntil = 0;
   fx.stop();
@@ -4026,7 +4025,7 @@ async function checkForUpdate(onLoad) {
     const { version } = await r.json();
     if (!version || version === APP_VERSION) return;
     const url = location.pathname + "?v=" + encodeURIComponent(version) + location.hash;
-    // nothing to lose yet: just load it (once — if we already tried this version, don't loop)
+    // nothing to lose yet: just load it (once: if we already tried this version, don't loop)
     const alreadyTried = new URLSearchParams(location.search).get("v") === version;
     if (onLoad && !game.history.length && !alreadyTried) { location.replace(url); return; }
     updateOffered = true;
