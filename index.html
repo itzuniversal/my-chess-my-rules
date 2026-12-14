@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
-<meta name="app-version" content="20261214183210">
+<meta name="app-version" content="20261214184037">
 <style>
   :root {
     color-scheme: dark;
@@ -1884,25 +1884,34 @@ async function maiaMove(bot) {
   lastBotThought = { top: pol[0].p, chosen: pick.p, options: pol.filter(x => x.p >= .05).length };
   return pick.m;
 }
-// Human thinking time: quick when the move is obvious (recapture, only move, one clear choice), longer
-// when several moves look plausible, quicker in the opening, a bit longer in sharp middlegames. Weaker
-// players think less. Log-normal spread, like real move times.
+// Human thinking time. How long depends on the position (from Maia's own odds: one obvious move is
+// quick, several plausible ones take a while, a position where nothing stands out takes longest), on the
+// stage of the game, and on the player's rating: weaker players need longer to find their moves, strong
+// players see them almost at once. Log-normal spread like real move times, plus the odd long stare.
 function humanThinkMs(bot, move) {
   const s = game.state, ply = game.history.length, legal = game.legal.length;
   const t = lastBotThought || { top: .5, options: 3 };
   const elo = ratingOf(s.turn);
+  const eloF = Math.max(.5, Math.min(1.6, 1.6 - (elo - 400) * 0.00042));   // 400 → 1.6×, 1500 → 1.14×, 2100 → 0.89×, 2600 → 0.68×
   const last = game.history[ply - 1];
-  const recapture = last && last.move && move && move.to === last.move.to && s.board[move.to];
+  const recapture = last && last.move && move && move.to === last.move.to && last.state.board[last.move.to];
+  const pieces = s.board.filter(Boolean).length;
+  const captures = game.legal.filter(m => s.board[m.to]).length;
   let base;
-  if (legal === 1) base = 450;
-  else if (ply < 12) base = 600 + 2000 * (1 - t.top);                    // the opening: mostly on autopilot
-  else if (recapture && t.top > .4) base = 1100;
-  else if (t.top > .75) base = 1500;                                     // obvious
-  else base = 2200 + 900 * Math.min(5, t.options) + (t.top < .25 ? 2500 : 0);   // a real decision
+  if (legal === 1) base = 500;                                             // only move
+  else if (ply < 12) base = 700 + 2200 * (1 - t.top);                       // the opening: mostly known moves
+  else if (recapture && t.top > .45) base = 900;                            // taking back
+  else if (t.top > .8) base = 1400;                                         // obvious
+  else {
+    base = 2000 + 1100 * Math.min(5, t.options) + (t.top < .25 ? 2800 : 0); // a real decision
+    base += 250 * Math.min(6, captures);                                    // tactics on the board to check
+    if (pieces <= 10) base *= .85;                                          // endgames: fewer pieces to look at
+  }
   if (inCheck(s)) base *= .8;
-  base *= Math.max(.45, Math.min(1.25, (elo - 300) / 1600));             // a 4-year-old doesn't deliberate
-  const ms = base * Math.exp((Math.random() * 2 - 1) * .45 + (Math.random() < .07 ? .9 : 0));   // and sometimes just stares
-  return Math.max(350, Math.min(ply < 12 ? 4500 : 16000, ms));
+  base *= eloF;
+  const ms = base * Math.exp((Math.random() * 2 - 1) * .4 + (Math.random() < .06 ? .8 : 0));
+  const cap = ply < 12 ? 2200 + 2400 * eloF : 9000 + 9000 * eloF;
+  return Math.max(300, Math.min(cap, ms));
 }
 
 /* ======================================================================
@@ -1911,15 +1920,15 @@ function humanThinkMs(bot, move) {
 const BOTS = [
   { id: "sonflower", name: "Sonflower", rating: "??", worst: true,
     blurb: "Studies every legal move with Stockfish, then plays the very worst one. Coached by Zach. Proud of every loss." },
-  { id: "gothamchess", name: "GothamChess", rating: 3000, skill: 20, movetime: 1200, repertoire: true, maia: { elo: 2600, temp: .3 },
+  { id: "gothamchess", name: "GothamChess", rating: 3000, skill: 20, movetime: 1200, repertoire: true, maia: { elo: 2600, temp: .3 }, voice: "assets/levy/normal",
     photo: "assets/bots/gothamchess.jpg",
     blurb: "Always plays his favorites: the Vienna Gambit or the London System with White, the Scandinavian, King's Indian or Grünfeld with Black.",
     disclaimer: "Fan-made bot. Not made, endorsed or affiliated with Levy Rozman / GothamChess." },
-  { id: "wittyalien", name: "Witty Alien", rating: 2400, skill: 20, movetime: 900, repertoire: true, brilliantFarmer: true, maia: { elo: 2400, temp: .5 },
+  { id: "wittyalien", name: "Witty Alien", rating: 2400, skill: 20, movetime: 900, repertoire: true, brilliantFarmer: true, maia: { elo: 2400, temp: .5 }, voice: "assets/witty",
     photo: "assets/bots/wittyalien.jpg",
     blurb: "Farms brilliants: always goes for the Alien Gambit with White and plays any sacrifice that still holds up.",
     disclaimer: "Fan-made bot. Not made, endorsed or affiliated with Witty Alien." },
-  { id: "anguishedlevy", name: "Anguished Levy", rating: "3000...?", elo: 3000, skill: 20, movetime: 1200, repertoire: true, rager: true, maia: { elo: 2600, temp: .3 },
+  { id: "anguishedlevy", name: "Anguished Levy", rating: "3000...?", elo: 3000, skill: 20, movetime: 1200, repertoire: true, rager: true, maia: { elo: 2600, temp: .3 }, voice: "assets/levy/normal",
     photo: "assets/bots/anguishedlevy_calm.png",
     blurb: "Levy, but one bad decision away from losing it. Plays like GothamChess until you do something truly stupid: hover the right move and play the wrong one, undo a good move for a worse one, repeat a blunder, waste a sacrifice, miss mate in one, stalemate him, bongcloud, hang your queen, ignore en passant, go AFK... and a LOT more. Then the lasers come out.",
     disclaimer: "Fan-made parody bot. Not made, endorsed or affiliated with Levy Rozman / GothamChess." },
@@ -2164,7 +2173,7 @@ async function maybeBotMove() {
   botThinking = true; renderStatus(); renderPlayers();
   let move;
   try { move = await chooseBotMove(bot); } finally { botThinking = false; renderPlayers(); }
-  const pace = spectating() ? mode.speed : bot.maia ? humanThinkMs(bot, move) : 450;
+  const pace = bot.maia ? humanThinkMs(bot, move) * (spectating() ? mode.speed / 800 : 1) : spectating() ? mode.speed : 450;
   const wait = Math.max(0, pace - (performance.now() - t0));   // don't reply instantly
   setTimeout(() => {
     if (token !== botToken || game.history.length !== ply || game.result || !move || mode.paused) {
@@ -2602,12 +2611,12 @@ function say(event, priority = 1, chance = 1, color = null) {
   el.classList.remove("show"); void el.offsetWidth; el.classList.add("show");
   clearTimeout(bubbleTimer);
   bubbleTimer = setTimeout(() => el.classList.remove("show"), Math.max(2800, line.length * 65));
-  if (bot.rager) levyVoiceNormal(event, lines.indexOf(line), el);
+  if (bot.voice) levyVoiceNormal(event, lines.indexOf(line), el, bot.voice);
 }
 // his everyday lines, if they've been recorded; a missing file just stays silent
-function levyVoiceNormal(event, i, el) {
+function levyVoiceNormal(event, i, el, folder = "assets/levy/normal") {
   if (i < 0) return;
-  const a = new Audio(`assets/levy/normal/${event}_${i + 1}.mp3`);
+  const a = new Audio(`${folder}/${event}_${i + 1}.mp3`);
   levyAudio = a;
   a.onloadedmetadata = () => {   // keep the bubble up for as long as he's talking
     clearTimeout(bubbleTimer);
