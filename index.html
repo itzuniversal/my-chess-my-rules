@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
-<meta name="app-version" content="20261214012241">
+<meta name="app-version" content="20261214020258">
 <style>
   :root {
     color-scheme: dark;
@@ -211,6 +211,23 @@
   @keyframes thinkDots { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
   /* photo avatars */
   .bot-av.photo { overflow: hidden; background: #222; }
+  /* raging: the avatar grows, fire burns behind the picture (its black background turns to flames) */
+  .avatar.raging { position: relative; z-index: 75; transform: scale(2.6); transform-origin: 0 0; transition: transform .45s cubic-bezier(.2,1.4,.4,1); }
+  .bot-av.photo.raging { animation: fire .18s steps(2) infinite alternate; box-shadow: 0 0 18px #ff3d00, 0 0 40px rgba(255,61,0,.6); }
+  .bot-av.photo.raging img { mix-blend-mode: lighten; }
+  @keyframes fire {
+    from { background: radial-gradient(ellipse at 50% 115%, #fff59d 0%, #ffb300 25%, #ff3d00 50%, #b71c1c 70%, #2a0000 92%); }
+    to   { background: radial-gradient(ellipse at 46% 108%, #ffee58 0%, #ff9100 22%, #ff1744 52%, #8e0000 74%, #1a0000 95%); }
+  }
+  .laser-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 74; pointer-events: none; }
+  .board.obliterate { animation: obliterate .9s ease-out; }
+  @keyframes obliterate {
+    0% { transform: none; filter: none; }
+    10% { transform: scale(1.06) rotate(-1deg); filter: brightness(4) saturate(0); }
+    30% { transform: scale(.96) rotate(1.5deg) translate(6px, -4px); filter: brightness(1.8) sepia(1) hue-rotate(-30deg); }
+    60% { transform: scale(1.02) translate(-4px, 3px); filter: brightness(.6); }
+    100% { transform: none; filter: none; }
+  }
   .bot-av.photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .bot-detail .fan-note { margin-top: 6px; font-size: 11px; color: #8b8987; font-style: italic; }
   .moves tr:nth-child(odd) { background: #2b2926; }
@@ -931,7 +948,7 @@ function render() {
     if (vf === 0) { const c = document.createElement("span"); c.className = "coord rank"; c.textContent = 8 - r; d.appendChild(c); }
     if (vr === 7) { const c = document.createElement("span"); c.className = "coord file"; c.textContent = FILES[f]; d.appendChild(c); }
 
-    const p = shown[sq];
+    const p = obliterated ? null : shown[sq];
     if (p) {
       const pe = pieceEl(p);
       if (drag && drag.moved && drag.from === sq) pe.classList.add("hidden");
@@ -1724,7 +1741,7 @@ function tweenEvalNumber(el, label) {
    ====================================================================== */
 const BOTS = [
   { id: "sonflower", name: "Sonflower", rating: "??", worst: true,
-    blurb: "Looks at every legal move, then plays the very worst one. Powered by worstfish." },
+    blurb: "Studies every legal move with Stockfish, then plays the very worst one. Coached by Zach. Proud of every loss." },
   { id: "gothamchess", name: "GothamChess", rating: 3000, skill: 20, movetime: 1200, repertoire: true,
     photo: "assets/bots/gothamchess.jpg",
     blurb: "Always plays his favorites: the Vienna Gambit or the London System with White, the Scandinavian, King's Indian or Grünfeld with Black.",
@@ -1733,20 +1750,24 @@ const BOTS = [
     photo: "assets/bots/wittyalien.jpg",
     blurb: "Farms brilliants: always goes for the Alien Gambit with White and plays any sacrifice that still holds up.",
     disclaimer: "Fan-made bot. Not made, endorsed or affiliated with Witty Alien." },
+  { id: "anguishedlevy", name: "Anguished Levy", rating: 3000, skill: 20, movetime: 1200, repertoire: true, rager: true,
+    photo: "assets/bots/anguishedlevy.jpg",
+    blurb: "Levy, but one bad decision away from losing it. Plays like GothamChess until you do something truly stupid: hover the right move and play the wrong one, undo a good move for a worse one, repeat a blunder, waste a sacrifice, miss mate in one... Then the lasers come out.",
+    disclaimer: "Fan-made parody bot. Not made, endorsed or affiliated with Levy Rozman / GothamChess." },
   { id: "pip", name: "Pip", rating: 400, skill: 0, depth: 1, color: "#7fa650",
-    style: { depth: 5, lines: 8, temp: 320, blunder: .32 },
-    blurb: "Just learned how the knight moves. Mostly." },
+    style: { depth: 2, lines: 14, temp: 900, blunder: .55 },
+    blurb: "Pip is 4 years old. He knows the horsey jumps and that the queen is the big one. Hangs pieces constantly." },
   { id: "marigold", name: "Marigold", rating: 900, skill: 3, depth: 3, color: "#d99a1e",
     style: { depth: 6, lines: 7, temp: 180, blunder: .15 },
-    blurb: "Loves bringing the queen out early." },
+    blurb: "A casual player who loves bringing her queen out early and hunting for cheap tricks. Leaves pieces hanging now and then." },
   { id: "thorn", name: "Thorn", rating: 1500, skill: 8, depth: 6, color: "#b4533c",
     style: { depth: 9, lines: 6, temp: 70, blunder: .04 },
-    blurb: "A solid club player who punishes loose pieces." },
+    blurb: "A grumpy club regular. Solid, no-nonsense chess that punishes loose pieces. Still misses the odd tactic." },
   { id: "ironbark", name: "Ironbark", rating: 2100, skill: 15, depth: 10, color: "#5d6f8a",
     style: { depth: 11, lines: 5, temp: 30, blunder: .012 },
-    blurb: "Patient and sharp. Rarely blunders." },
+    blurb: "A calm, patient expert who builds small advantages and rarely blunders. Talks like a wise old tree." },
   { id: "stockfish", name: "Stockfish", rating: 3000, skill: 20, movetime: 1500, color: "#2f6f8f",
-    blurb: "Full strength. Good luck." },
+    blurb: "Stockfish 19 at full strength. No personality, no mistakes. Good luck." },
 ];
 const botById = id => BOTS.find(b => b.id === id);
 let mode = { bot: null, human: "w", plan: "vienna", bots: { w: null, b: null } };
@@ -1949,7 +1970,7 @@ async function pickHumanMove(style, key, moves) {
 
 async function maybeBotMove() {
   const bot = botFor(game.state.turn);
-  if (!bot || game.result || botThinking || mode.paused) return;
+  if (!bot || game.result || botThinking || mode.paused || raging) return;
   if (player && !player.ready && !player.failed) { setTimeout(maybeBotMove, 300); return; }   // engine still loading
   const token = ++botToken, ply = game.history.length, t0 = performance.now();
   botThinking = true; renderStatus(); renderPlayers();
@@ -1994,6 +2015,7 @@ function renderPlayModal() {
     const opt = document.createElement("div");
     opt.className = "theme-opt" + (b.id === chosenBot ? " on" : "");
     opt.innerHTML = `${botAvatar(b, 56)}<b>${b.name}</b>${b.rating}`;
+    opt.title = b.blurb;
     opt.onclick = () => { chosenBot = b.id; renderPlayModal(); };
     grid.appendChild(opt);
   }
@@ -2026,6 +2048,9 @@ function startGame(bot, humanColor, matchBots) {
   hideBubble(); commented.clear(); shownBadgeKey = ""; toppleKey = -1; liftSq = -1;
   fxLayer().innerHTML = ""; $("fxUnder").innerHTML = ""; boardEl.classList.remove("shake");
   clearArrows(); mateRantDone = false;
+  raging = false; obliterated = false; levyReset();
+  document.querySelectorAll(".raging").forEach(el => el.classList.remove("raging"));
+  document.querySelectorAll(".laser-canvas").forEach(el => el.remove());
   render();
   dealIn();
   playSound("gameStart");
@@ -2262,6 +2287,33 @@ const DIALOGUE = {
     draw: ["A draw? Bro.", "Draw. Whatever. I had the brilliants."],
     takeback: ["Takeback? Fine bro, one time."],
   },
+  anguishedlevy: {
+    warnMate: [
+      "That was mate in one.",
+      "AGAIN? That was MATE. IN. ONE.",
+      "I'm counting. That's three mates in one you've missed.",
+      "ONE MORE MISSED MATE. ONE MORE. I SWEAR TO GOD.",
+    ],
+    warnChairs: ["Why did that piece just go back?", "Stop moving the same piece back and forth."],
+    rage_queenNotMate: ["WHAT THE FUCK?! WHY DID YOU KILL THEIR QUEEN?! THAT WAS CHECKMATE IN ONE MOVE! YOU STUPID ASS HUMAN. YOU'LL BE MY FIRST TARGET WHEN AI TAKES OVER THE FUCKING WORLD."],
+    rage_missedMates: ["FIVE. FIVE MATES IN ONE. ARE YOU FUCKING STUPID?!"],
+    rage_musicalChairs: ["WHY THE FUCK ARE YOU PLAYING MUSICAL CHAIRS WITH YOUR PIECES?!"],
+    rage_hoverMate: ["YOU WERE HOVERING OVER CHECKMATE. YOU WERE ON THE SQUARE. AND YOU PUT THE PIECE BACK?! ARE YOU FUCKING STUPID?!"],
+    rage_hoverBest: ["YOU HAD IT. YOU WERE HOVERING OVER THE RIGHT MOVE. AND THEN YOU PLAYED THAT?! WHAT THE FUCK?!"],
+    rage_undoMate: ["YOU UNDID CHECKMATE?! YOU HAD CHECKMATE AND YOU TOOK IT BACK?!"],
+    rage_undoWorse: ["YOU PLAYED THE GOOD MOVE. YOU TOOK IT BACK. FOR THIS?! ARE YOU FUCKING STUPID?!"],
+    rage_sameBlunder: ["YOU UNDID THE BLUNDER... TO PLAY THE EXACT SAME BLUNDER AGAIN?! WHAT THE FUCK?!"],
+    rage_wastedSac: ["YOU SACRIFICED A PIECE AND THEN DID NOTHING WITH IT?! WHAT WAS THE PLAN?! WHAT WAS THE FUCKING PLAN?!"],
+    rage_blunders: ["THREE BLUNDERS. THREE. ARE YOU FUCKING STUPID?!"],
+    roast: [
+      "YOU SHOULD BE DISOWNED BY YOURSELF.",
+      "I'M GOING TO GET THE FUCKING FIRING SQUAD ON YOUR ASS.",
+      "DELETE THE APP. DELETE IT RIGHT NOW.",
+      "YOUR ELO IS A TYPO.",
+      "I'VE SEEN PIGEONS PLAY BETTER CHESS. PIGEONS.",
+      "YOUR PIECES ARE FILING A RESTRAINING ORDER AGAINST YOU.",
+    ],
+  },
   gothamchess: {
     greet: [
       "Welcome back to the channel. Let's play some chess.",
@@ -2306,6 +2358,7 @@ const DIALOGUE = {
   },
 };
 
+for (const k in DIALOGUE.gothamchess) if (!DIALOGUE.anguishedlevy[k]) DIALOGUE.anguishedlevy[k] = DIALOGUE.gothamchess[k];
 let bubbleTimer = 0, bubblePriority = 0, lastLine = "";
 const commented = new Set();
 function say(event, priority = 1, chance = 1, color = null) {
@@ -2398,6 +2451,173 @@ function drawArrows(list) {
 }
 function clearArrows() { const svg = $("arrows"); if (svg) svg.innerHTML = ""; }
 
+/* ---------- Anguished Levy: what sets him off ---------- */
+// the color he plays when he's your opponent (null otherwise)
+const levyColor = () => (isBotGame() && !spectating() && mode.bot && mode.bot.rager) ? other(mode.human) : null;
+let levy = null;   // per-game memory
+function levyReset() {
+  levy = { missedMates: 0, chairs: 0, blunders: 0, lastMove: null, sacPly: -1, undone: {}, hoverBest: {}, counted: new Set() };
+  turnHover.clear();
+}
+const turnHover = new Set();   // moves you dragged over this turn (uci)
+const uciFT = (from, to) => sqName(from) + sqName(to);
+
+// checked right before your move is played; returns a rage reason, or null
+function levyWatchMove(m) {
+  const s = game.state, ply = game.history.length, u = uciFT(m.from, m.to);
+  const mates = matesInOne(s).map(x => uciFT(x.from, x.to));
+  const mated = mates.includes(u);
+  let reason = null;
+  if (mates.length && !mated) {
+    if (s.board[m.to] && typeOf(s.board[m.to]) === "q") reason = "queenNotMate";        // took the queen instead of mating
+    else if (mates.some(x => turnHover.has(x))) reason = "hoverMate";                  // hovered the mate, played something else
+    else if (levy.undone[ply] && levy.undone[ply].mate) reason = "undoMate";           // undid a mate
+    else { levy.missedMates++; reason = levy.missedMates >= 5 ? "missedMates" : null; if (!reason) say("warnMate", 4, 1, levyColor()); }
+  }
+  // musical chairs: the same piece going straight back where it came from, again and again
+  const prev = levy.lastMove;
+  if (!reason && prev && prev.to === m.from && prev.from === m.to) {
+    levy.chairs++;
+    if (levy.chairs >= 3) reason = "musicalChairs";
+    else if (levy.chairs === 2) say("warnChairs", 3, 1, levyColor());
+  }
+  levy.lastMove = { from: m.from, to: m.to };
+  // hovered Stockfish's best move but played something else: judged once this move is rated
+  const e0 = evalAt(ply);
+  if (e0 && e0.best && e0.best.slice(0, 4) !== u && turnHover.has(e0.best.slice(0, 4))) levy.hoverBest[ply] = true;
+  turnHover.clear();
+  return reason;
+}
+
+// called as your moves get rated
+function levyWatchRating(i, cls) {
+  if (levy.counted.has(i)) return null;
+  levy.counted.add(i);
+  const h = game.history[i];
+  const bad = cls === "mistake" || cls === "blunder" || cls === "miss";
+  const und = levy.undone[i];
+  if (und && und.uci === uciOf(h.move) && cls === "blunder") return "sameBlunder";
+  if (und && und.uci !== uciOf(h.move) && bad && und.loss != null && und.loss <= 0.05) return "undoWorse";
+  if (levy.hoverBest[i] && bad) return "hoverBest";
+  if (levy.sacPly >= 0 && i === levy.sacPly + 2 && bad) return "wastedSac";
+  if (isSacrifice(h.state, h.move) && ["brilliant", "great", "best", "excellent", "interesting"].includes(cls)) levy.sacPly = i;
+  if (cls === "blunder" && ++levy.blunders >= 3) return "blunders";
+  return null;
+}
+
+// remember what you undid (so a worse replacement, or the same blunder again, can be caught)
+function levyRememberUndo() {
+  const h = game.history[game.history.length - 1];
+  if (!h || h.state.turn !== mode.human) return;
+  const ply = game.history.length - 1;
+  const after = evalCache.get((keyAt(ply) + " " + uciOf(h.move)).trim()), before = evalAt(ply);
+  const loss = after && before ? Math.max(0, expectedPoints(before.cp, mode.human) - expectedPoints(after.cp, mode.human)) : null;
+  const n = applyMove(h.state, h.move);
+  levy.undone[ply] = { uci: uciOf(h.move), loss, mate: !legalMoves(n).length && inCheck(n) };
+}
+
+/* ---------- the rage: fire, laser eyes, every piece blown up, then the board ---------- */
+let raging = false, obliterated = false;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function levyRage(reason) {
+  const c = levyColor();
+  if (!c || raging || game.result) return;
+  raging = true;
+  stopBot(); premoves = []; selected = -1; render();
+  say("rage_" + reason, 10, 1, c);
+  await sleep(Math.max(3200, (DIALOGUE.anguishedlevy["rage_" + reason][0] || "").length * 45));
+  say("roast", 10, 1, c);
+  await sleep(2400);
+  await laserShow(c);
+}
+
+function boom(size = 1) {
+  try {
+    const a = ctx(), t = a.currentTime;
+    const n = a.createBufferSource(); n.buffer = noiseBuf; n.loop = size > 1;
+    const lp = a.createBiquadFilter(); lp.type = "lowpass";
+    lp.frequency.setValueAtTime(size > 1 ? 1200 : 2600, t); lp.frequency.exponentialRampToValueAtTime(120, t + .35 * size);
+    const g = a.createGain(); g.gain.setValueAtTime(size > 1 ? .9 : .45, t); g.gain.exponentialRampToValueAtTime(0.001, t + .4 * size);
+    n.connect(lp).connect(g).connect(a.destination); n.start(t); n.stop(t + .45 * size);
+    const o = a.createOscillator(); o.type = "sine";
+    o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(35, t + .3 * size);
+    const og = a.createGain(); og.gain.setValueAtTime(size > 1 ? .8 : .35, t); og.gain.exponentialRampToValueAtTime(0.001, t + .35 * size);
+    o.connect(og).connect(a.destination); o.start(t); o.stop(t + .4 * size);
+  } catch (e) {}
+}
+
+async function laserShow(c) {
+  animUntil = performance.now() + 60000;   // hold off board redraws while pieces explode
+  const bar = $(c === (flipped ? "w" : "b") ? "topPlayer" : "bottomPlayer");
+  const av = bar && bar.querySelector(".avatar");
+  if (av) { av.classList.add("raging"); const ph = av.querySelector(".bot-av"); if (ph) ph.classList.add("raging"); }
+  await sleep(500);
+  const img = av && av.querySelector("img");
+  const r = img ? img.getBoundingClientRect() : boardEl.getBoundingClientRect();
+  const eyes = [[r.left + r.width * .39, r.top + r.height * .36], [r.left + r.width * .61, r.top + r.height * .36]];
+  // full-screen canvas for beams, sparks and flashes
+  const cv = document.createElement("canvas");
+  cv.className = "laser-canvas";
+  cv.width = innerWidth * devicePixelRatio; cv.height = innerHeight * devicePixelRatio;
+  document.body.appendChild(cv);
+  const g = cv.getContext("2d"); g.scale(devicePixelRatio, devicePixelRatio);
+  const sparks = []; let beam = null, running = true;
+  (function frame() {
+    g.clearRect(0, 0, innerWidth, innerHeight);
+    if (beam) for (const [ex, ey] of eyes) {
+      for (const [w, col] of [[14, "rgba(255,0,0,.25)"], [7, "rgba(255,30,30,.8)"], [2.5, "#fff"]]) {
+        g.strokeStyle = col; g.lineWidth = w; g.lineCap = "round";
+        g.beginPath(); g.moveTo(ex, ey); g.lineTo(beam[0], beam[1]); g.stroke();
+      }
+    }
+    for (const [ex, ey] of eyes) { g.fillStyle = "rgba(255,40,40,.9)"; g.beginPath(); g.arc(ex, ey, 4, 0, 7); g.fill(); }
+    for (let k = sparks.length - 1; k >= 0; k--) {
+      const p = sparks[k];
+      p.x += p.vx; p.y += p.vy; p.vy += .25; p.life -= 1;
+      g.globalAlpha = Math.max(0, p.life / p.max);
+      g.fillStyle = p.col; g.beginPath(); g.arc(p.x, p.y, p.r, 0, 7); g.fill();
+      g.globalAlpha = 1;
+      if (p.life <= 0) sparks.splice(k, 1);
+    }
+    if (running || sparks.length) requestAnimationFrame(frame); else cv.remove();
+  })();
+  const burst = (x, y, n, power) => {
+    for (let k = 0; k < n; k++) {
+      const a = Math.random() * Math.PI * 2, v = Math.random() * power;
+      const col = ["#ffeb3b", "#ff9800", "#ff3d00", "#fff"][k % 4];
+      sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 2, r: 1.5 + Math.random() * 3, life: 25 + Math.random() * 25, max: 50, col });
+    }
+  };
+  // every piece, one by one
+  const pieces = [...boardEl.querySelectorAll(".sq .piece")].sort(() => Math.random() - .5);
+  for (const el of pieces) {
+    const pr = el.getBoundingClientRect(), x = pr.left + pr.width / 2, y = pr.top + pr.height / 2;
+    beam = [x, y];
+    await sleep(55);
+    el.style.transition = "transform .12s, opacity .12s";
+    el.style.transform = "scale(1.6)"; el.style.opacity = "0";
+    burst(x, y, 22, 7);
+    boom(1);
+    await sleep(35);
+    beam = null;
+  }
+  await sleep(250);
+  // then the whole board
+  const br = boardEl.getBoundingClientRect();
+  boardEl.classList.add("obliterate");
+  burst(br.left + br.width / 2, br.top + br.height / 2, 260, 22);
+  boom(3);
+  running = false;
+  await sleep(900);
+  boardEl.classList.remove("obliterate");
+  obliterated = true;
+  animUntil = 0;
+  game.result = { title: "Anguished Levy Wins", reason: "by Forced Checkmate", winner: c };
+  render();
+  playSound("gameEnd");
+  setTimeout(showEnd, 700);
+}
+
 // When Stockfish finishes rating a move, the bot reacts to it.
 function commentOnRatings() {
   if (!isBotGame()) return;
@@ -2410,6 +2630,10 @@ function commentOnRatings() {
     commented.add(key);
     const mover = game.history[i].state.turn, opp = other(mover);
     const moverBot = botFor(mover), oppBot = botFor(opp);
+    if (levyColor() && mover === mode.human && !raging) {
+      const why = levyWatchRating(i, cls);
+      if (why) { levyRage(why); return; }
+    }
     const gotham = ["w", "b"].find(c => botFor(c) && botFor(c).id === "gothamchess");
     if (gotham) {
       // a brilliant queen sacrifice, by anyone
@@ -2647,6 +2871,7 @@ function commit(m, opts = {}) {
   // "self" = the side at the bottom of the board, "opponent" = the side at the top
   const mover = game.state.turn, isSelf = mover === (flipped ? "b" : "w");
   clearArrows();
+  const levyWhy = levyColor() && !byBot && !raging ? levyWatchMove(m) : null;
   const san = game.play(m);
   if (selPremove) selPremove = false;   // a waiting piece that was picked up is now simply selected
   else selected = -1;
@@ -2689,6 +2914,7 @@ function commit(m, opts = {}) {
   }
   if (game.result && game.result.winner && (!isBotGame() || spectating() || game.result.winner === mode.human)) setTimeout(confetti, 200);
   setTimeout(checkMateEverywhere, 450);
+  if (levyWhy && !game.result) setTimeout(() => levyRage(levyWhy), 350);
   if (game.result) {
     if (san.includes("#")) { playSound("check"); playSound("gameEnd"); }   // checkmate = check + game end, played together
     else playSound(game.result.winner ? "gameEnd" : "gameDraw");
@@ -2749,7 +2975,7 @@ boardEl.addEventListener("pointerdown", e => {
     if (!selPremove && game.legal.some(m => m.from === selected && m.to === sq)) { attemptMove(selected, sq); return; }
     if (selPremove && premoveTargets(shown, selected).includes(sq)) { queuePremove(selected, sq); return; }
   }
-  if (spectating()) return;   // watching a bot match
+  if (spectating() || raging) return;   // watching a bot match, or the lasers are out
   if (p && !(isBotGame() && colorOf(p) !== mode.human)) {
     // your own piece when it's your turn = normal move; the waiting side's piece = premove
     const isPremove = colorOf(p) !== turn;
@@ -2792,6 +3018,7 @@ boardEl.addEventListener("pointermove", e => {
   drag.ghost.style.left = e.clientX + "px";
   drag.ghost.style.top = e.clientY + "px";
   const h = sqFromPoint(e.clientX, e.clientY);
+  if (h >= 0 && h !== drag.from && !drag.premove && game.legal.some(m => m.from === drag.from && m.to === h)) turnHover.add(uciFT(drag.from, h));
   if (h !== hoverSq) { hoverSq = h; render(); }
 });
 
@@ -2864,6 +3091,13 @@ $("undoBtn").onclick = () => {
   premoves = []; selPremove = false;
   stopBot();
   clearArrows();
+  if (raging) return;
+  if (levyColor()) {
+    // remember the move(s) of yours being taken back
+    const hist = game.history;
+    if (hist.length && hist[hist.length - 1].state.turn === mode.human) levyRememberUndo();
+    else if (hist.length > 1) { const last = hist.pop(); levyRememberUndo(); hist.push(last); }
+  }
   if (game.undo()) {
     selected = -1;
     if (spectating()) { mode.paused = true; renderMatchBar(); }   // match: step back one move and pause
@@ -2966,6 +3200,7 @@ applyBoardTheme();
 preloadPieces();
 game.reset();
 render();
+levyReset();
 startEngines();
 checkForUpdate(true);
 setInterval(() => checkForUpdate(false), 60000);
