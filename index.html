@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
-<meta name="app-version" content="20261214044902">
+<meta name="app-version" content="20261214071837">
 <style>
   :root {
     color-scheme: dark;
@@ -1753,34 +1753,184 @@ function tweenEvalNumber(el, label) {
 }
 
 /* ======================================================================
+   MAIA 3 — a neural network trained on human games (maiachess.com, CSSLab,
+   GPL-3.0). Given the position and both players' ratings it says how likely a
+   human of that rating is to play each move. The bots sample from that.
+   Model and runtime load from their public homes the first time a Maia bot is
+   played, then the browser keeps them.
+   ====================================================================== */
+const MAIA_SRC = "https://raw.githubusercontent.com/CSSLab/maia-platform-frontend/6f89d2011a4c29eb1112a9b3a1891bfc0eb91a7d/";
+const MAIA_MODEL = MAIA_SRC + "public/maia3/maia3_simplified.onnx";
+const MAIA_MOVES = MAIA_SRC + "src/lib/engine/data/all_moves_maia3.json";
+const ORT_DIST = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.23.0/dist/";
+const MAIA_MIN = 600, MAIA_MAX = 2600;
+const maia = {
+  status: "idle",          // idle | loading | ready | failed
+  worker: null, moveIndex: null, pending: new Map(), nextId: 1, readyPromise: null,
+  load() {
+    if (this.readyPromise) return this.readyPromise;
+    this.status = "loading";
+    const code = `
+      importScripts(${JSON.stringify(ORT_DIST + "ort.wasm.min.js")});
+      ort.env.wasm.wasmPaths = ${JSON.stringify(ORT_DIST)};
+      let session = null;
+      async function cachedBytes(url) {
+        let cache = null;
+        try { cache = await caches.open("maia3-v1"); } catch (e) {}
+        let res = cache && await cache.match(url);
+        if (!res) {
+          res = await fetch(url);
+          if (!res.ok) throw new Error("download failed: " + res.status);
+          if (cache) { try { await cache.put(url, res.clone()); } catch (e) {} }
+        }
+        return new Uint8Array(await res.arrayBuffer());
+      }
+      onmessage = async e => {
+        const m = e.data;
+        try {
+          if (m.type === "init") {
+            const bytes = await cachedBytes(m.model);
+            session = await ort.InferenceSession.create(bytes, { graphOptimizationLevel: "basic" });
+            postMessage({ type: "ready" });
+          } else if (m.type === "run") {
+            const out = await session.run({
+              tokens: new ort.Tensor("float32", m.tokens, [1, 64, 12]),
+              elo_self: new ort.Tensor("float32", Float32Array.from([m.eloSelf]), [1]),
+              elo_oppo: new ort.Tensor("float32", Float32Array.from([m.eloOppo]), [1]),
+            });
+            const logits = new Float32Array(out.logits_move.data);
+            postMessage({ type: "result", id: m.id, logits }, [logits.buffer]);
+          }
+        } catch (err) { postMessage({ type: "error", id: m.id, message: String(err && err.message || err) }); }
+      };`;
+    this.readyPromise = (async () => {
+      try {
+        const [moves] = await Promise.all([fetch(MAIA_MOVES).then(r => r.json())]);
+        this.moveIndex = moves;
+        this.worker = new Worker(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
+        await new Promise((ok, fail) => {
+          this.worker.onmessage = e => {
+            const m = e.data;
+            if (m.type === "ready") ok();
+            else if (m.type === "error" && !m.id) fail(new Error(m.message));
+            else if (m.id && this.pending.has(m.id)) {
+              const p = this.pending.get(m.id); this.pending.delete(m.id);
+              m.type === "result" ? p.ok(m.logits) : p.fail(new Error(m.message));
+            }
+          };
+          this.worker.onerror = e => fail(new Error(e.message || "worker failed"));
+          this.worker.postMessage({ type: "init", model: MAIA_MODEL });
+        });
+        this.status = "ready";
+        return true;
+      } catch (e) {
+        console.warn("Maia unavailable, bots fall back to Stockfish:", e);
+        this.status = "failed";
+        return false;
+      }
+    })();
+    return this.readyPromise;
+  },
+  // move probabilities (by our move objects) for the side to move in state s
+  async policy(s, eloSelf, eloOppo) {
+    if (this.status !== "ready") return null;
+    const black = s.turn === "b";
+    const tokens = new Float32Array(64 * 12);
+    const ORDER = "pnbrqk";
+    for (let i = 0; i < 64; i++) {
+      const p = s.board[i];
+      if (!p) continue;
+      let rank = 7 - (i >> 3), file = i & 7, white = p[0] === "w";
+      if (black) { rank = 7 - rank; white = !white; }   // always seen from the side to move, as White
+      tokens[(rank * 8 + file) * 12 + ORDER.indexOf(p[1]) + (white ? 0 : 6)] = 1;
+    }
+    const flip = sq => sq[0] + (9 - +sq[1]);
+    const legal = legalMoves(s).map(m => {
+      let u = sqName(m.from) + sqName(m.to);
+      if (black) u = flip(u.slice(0, 2)) + flip(u.slice(2, 4));
+      return { m, idx: this.moveIndex[u + (m.promo || "")] };
+    }).filter(x => x.idx !== undefined);
+    if (!legal.length) return null;
+    const id = this.nextId++;
+    const logits = await new Promise((ok, fail) => {
+      this.pending.set(id, { ok, fail });
+      this.worker.postMessage({ type: "run", id, tokens, eloSelf: clampElo(eloSelf), eloOppo: clampElo(eloOppo) }, [tokens.buffer]);
+    });
+    const top = Math.max(...legal.map(x => logits[x.idx]));
+    const ex = legal.map(x => Math.exp(logits[x.idx] - top)), sum = ex.reduce((a, b) => a + b, 0);
+    return legal.map((x, k) => ({ m: x.m, p: ex[k] / sum })).sort((a, b) => b.p - a.p);
+  },
+};
+const clampElo = e => Math.max(MAIA_MIN, Math.min(MAIA_MAX, e || 1500));
+// a human-like pick: sample Maia's probabilities (sharpened or loosened by temp), ignoring near-zero moves
+function sampleMaia(pol, temp = 1) {
+  const pool = pol.filter((x, i) => i === 0 || x.p >= 0.015);
+  const w = pool.map(x => Math.pow(x.p, 1 / Math.max(.05, temp)));
+  let r = Math.random() * w.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < pool.length; i++) { r -= w[i]; if (r <= 0) return pool[i]; }
+  return pool[0];
+}
+let lastBotThought = null;   // what the bot's last decision looked like, for its thinking time
+async function maiaMove(bot) {
+  const st = bot.maia || { elo: 2600, temp: .35 };
+  const opp = botFor(other(game.state.turn));
+  const oppElo = opp ? ratingOf(other(game.state.turn)) : HUMAN_RATING;
+  const pol = await maia.policy(game.state, st.elo, oppElo);
+  if (!pol) return null;
+  const pick = sampleMaia(pol, st.temp);
+  lastBotThought = { top: pol[0].p, chosen: pick.p, options: pol.filter(x => x.p >= .05).length };
+  return pick.m;
+}
+// Human thinking time: quick when the move is obvious (recapture, only move, one clear choice), longer
+// when several moves look plausible, quicker in the opening, a bit longer in sharp middlegames. Weaker
+// players think less. Log-normal spread, like real move times.
+function humanThinkMs(bot, move) {
+  const s = game.state, ply = game.history.length, legal = game.legal.length;
+  const t = lastBotThought || { top: .5, options: 3 };
+  const elo = ratingOf(s.turn);
+  const last = game.history[ply - 1];
+  const recapture = last && last.move && move && move.to === last.move.to && s.board[move.to];
+  let base;
+  if (legal === 1) base = 450;
+  else if (ply < 12) base = 600 + 2000 * (1 - t.top);                    // the opening: mostly on autopilot
+  else if (recapture && t.top > .4) base = 1100;
+  else if (t.top > .75) base = 1500;                                     // obvious
+  else base = 2200 + 900 * Math.min(5, t.options) + (t.top < .25 ? 2500 : 0);   // a real decision
+  if (inCheck(s)) base *= .8;
+  base *= Math.max(.45, Math.min(1.25, (elo - 300) / 1600));             // a 4-year-old doesn't deliberate
+  const ms = base * Math.exp((Math.random() * 2 - 1) * .45 + (Math.random() < .07 ? .9 : 0));   // and sometimes just stares
+  return Math.max(350, Math.min(ply < 12 ? 4500 : 16000, ms));
+}
+
+/* ======================================================================
    BOTS
    ====================================================================== */
 const BOTS = [
   { id: "sonflower", name: "Sonflower", rating: "??", worst: true,
     blurb: "Studies every legal move with Stockfish, then plays the very worst one. Coached by Zach. Proud of every loss." },
-  { id: "gothamchess", name: "GothamChess", rating: 3000, skill: 20, movetime: 1200, repertoire: true,
+  { id: "gothamchess", name: "GothamChess", rating: 3000, skill: 20, movetime: 1200, repertoire: true, maia: { elo: 2600, temp: .3 },
     photo: "assets/bots/gothamchess.jpg",
     blurb: "Always plays his favorites: the Vienna Gambit or the London System with White, the Scandinavian, King's Indian or Grünfeld with Black.",
     disclaimer: "Fan-made bot. Not made, endorsed or affiliated with Levy Rozman / GothamChess." },
-  { id: "wittyalien", name: "Witty Alien", rating: 2400, skill: 20, movetime: 900, repertoire: true, brilliantFarmer: true,
+  { id: "wittyalien", name: "Witty Alien", rating: 2400, skill: 20, movetime: 900, repertoire: true, brilliantFarmer: true, maia: { elo: 2400, temp: .5 },
     photo: "assets/bots/wittyalien.jpg",
     blurb: "Farms brilliants: always goes for the Alien Gambit with White and plays any sacrifice that still holds up.",
     disclaimer: "Fan-made bot. Not made, endorsed or affiliated with Witty Alien." },
-  { id: "anguishedlevy", name: "Anguished Levy", rating: "3000...?", elo: 3000, skill: 20, movetime: 1200, repertoire: true, rager: true,
+  { id: "anguishedlevy", name: "Anguished Levy", rating: "3000...?", elo: 3000, skill: 20, movetime: 1200, repertoire: true, rager: true, maia: { elo: 2600, temp: .3 },
     photo: "assets/bots/anguishedlevy_calm.png",
     blurb: "Levy, but one bad decision away from losing it. Plays like GothamChess until you do something truly stupid: hover the right move and play the wrong one, undo a good move for a worse one, repeat a blunder, waste a sacrifice, miss mate in one, stalemate him, bongcloud, hang your queen, ignore en passant, go AFK... and a LOT more. Then the lasers come out.",
     disclaimer: "Fan-made parody bot. Not made, endorsed or affiliated with Levy Rozman / GothamChess." },
   { id: "pip", name: "Pip", rating: 400, skill: 0, depth: 1, color: "#7fa650",
-    style: { depth: 2, lines: 14, temp: 900, blunder: .55 },
+    style: { depth: 2, lines: 14, temp: 900, blunder: .55 }, maia: { elo: 600, temp: 1.6, random: .12 },
     blurb: "Pip is 4 years old. He knows the horsey jumps and that the queen is the big one. Hangs pieces constantly." },
   { id: "marigold", name: "Marigold", rating: 900, skill: 3, depth: 3, color: "#d99a1e",
-    style: { depth: 6, lines: 7, temp: 180, blunder: .15 },
+    style: { depth: 6, lines: 7, temp: 180, blunder: .15 }, maia: { elo: 900, temp: 1.1 },
     blurb: "A casual player who loves bringing her queen out early and hunting for cheap tricks. Leaves pieces hanging now and then." },
   { id: "thorn", name: "Thorn", rating: 1500, skill: 8, depth: 6, color: "#b4533c",
-    style: { depth: 9, lines: 6, temp: 70, blunder: .04 },
+    style: { depth: 9, lines: 6, temp: 70, blunder: .04 }, maia: { elo: 1500, temp: .9 },
     blurb: "A grumpy club regular. Solid, no-nonsense chess that punishes loose pieces. Still misses the odd tactic." },
   { id: "ironbark", name: "Ironbark", rating: 2100, skill: 15, depth: 10, color: "#5d6f8a",
-    style: { depth: 11, lines: 5, temp: 30, blunder: .012 },
+    style: { depth: 11, lines: 5, temp: 30, blunder: .012 }, maia: { elo: 2100, temp: .7 },
     blurb: "A calm, patient expert who builds small advantages and rarely blunders. Talks like a wise old tree." },
   { id: "stockfish", name: "Stockfish", rating: 3000, skill: 20, movetime: 1500, color: "#2f6f8f",
     blurb: "Stockfish 19 at full strength. No personality, no mistakes. Good luck." },
@@ -1836,8 +1986,11 @@ let pendingOpeningLine = null, pendingSpice = false;
 async function chooseBotMove(bot) {
   const key = keyAt(game.history.length);
   const moves = game.legal;
+  lastBotThought = null;
+  if (bot.maia && maia.status === "idle") maia.load();
   if (!player || player.failed) return moves[Math.floor(Math.random() * moves.length)];
   if (bot.repertoire && game.history.length < 22) {
+    lastBotThought = { top: .8, options: 1 };
     const plan = repertoireMoves(bot);
     const u = plan && plan.moves.find(u => moves.some(m => uciOf(m) === u));
     if (u && plan.force && plan.force.includes(u)) {   // played no matter what the engine thinks
@@ -1869,8 +2022,23 @@ async function chooseBotMove(bot) {
     const pick = pool[Math.floor(Math.random() * pool.length)];
     return moves.find(m => uciOf(m) === pick.uci) || moves[0];
   }
-  if (bot.brilliantFarmer) return farmBrilliant(key, moves);
+  if (bot.brilliantFarmer) {
+    const m = await farmBrilliant(key, moves);    // a Brilliant (or the setup for one) when there is one
+    if (m) return m;
+    const h = await maiaMove(bot);
+    if (h) return h;
+    return farmBrilliant(key, moves, true);
+  }
+  if (bot.maia && maia.status === "ready") {
+    if (bot.maia.random && Math.random() < bot.maia.random) {   // Pip sometimes just moves something
+      lastBotThought = { top: .2, options: 2 };
+      return moves[Math.floor(Math.random() * moves.length)];
+    }
+    const m = await maiaMove(bot);
+    if (m) return m;
+  }
   if (bot.style) return pickHumanMove(bot.style, key, moves);
+  if (bot.maia && maia.status === "ready") { lastBotThought = null; const m = await maiaMove(bot); if (m) return m; }
   const res = await player.search({ moves: key, skill: bot.skill, depth: bot.depth, movetime: bot.movetime || 0, multipv: 1 });
   return (res && moves.find(m => uciOf(m) === res.best)) || moves[Math.floor(Math.random() * moves.length)];
 }
@@ -1879,7 +2047,7 @@ async function chooseBotMove(bot) {
 // (a piece sacrifice, at most 2% winning chance lost, not worse afterwards, not already completely
 // winning without it) and plays a qualifying sacrifice whenever there is one. Otherwise he goes for
 // the sharpest good move (checks, captures, pieces heading at the enemy king) so sacrifices show up.
-async function farmBrilliant(key, moves) {
+async function farmBrilliant(key, moves, ordinaryToo = false) {
   const s = game.state, me = s.turn, t0 = performance.now(), budget = 2600;
   const val = sc => sc.mate != null ? (sc.mate > 0 ? 100000 - sc.mate : -100000 - sc.mate) : sc.cp;
   // a position's moves, best first, with the mover's expected points (at the mover's rating)
@@ -1959,7 +2127,8 @@ async function farmBrilliant(key, moves) {
   // 4) a near-best sacrifice still makes things sharp
   const spicy = cand.find(c => isSacrifice(s, c.m) && best.w - c.w <= 0.05 && c.w >= 0.4);
   if (spicy && Math.random() < .6) return spicy.m;
-  // 5) the sharpest near-best move
+  // 5) nothing to farm: an ordinary move (Maia's, unless it isn't loaded)
+  if (!ordinaryToo && maia.status === "ready") return null;
   const close = cand.filter(c => best.w - c.w <= 0.03).sort((a, b) => sharpness(b) - sharpness(a));
   return (close[0] || best).m;
 }
@@ -1992,7 +2161,7 @@ async function maybeBotMove() {
   botThinking = true; renderStatus(); renderPlayers();
   let move;
   try { move = await chooseBotMove(bot); } finally { botThinking = false; renderPlayers(); }
-  const pace = spectating() ? mode.speed : 450;
+  const pace = spectating() ? mode.speed : bot.maia ? humanThinkMs(bot, move) : 450;
   const wait = Math.max(0, pace - (performance.now() - t0));   // don't reply instantly
   setTimeout(() => {
     if (token !== botToken || game.history.length !== ply || game.result || !move || mode.paused) {
@@ -2072,6 +2241,7 @@ function startGame(bot, humanColor, matchBots) {
   boardEl.classList.remove("scorched", "obliterate", "shattered");
   $("topPlayer").dataset.key = ""; $("bottomPlayer").dataset.key = "";   // rebuild avatars (back to his normal picture)
   if (bot && bot.rager) preloadLevy();
+  if ([bot, ...(matchBots ? [matchBots.w, matchBots.b] : [])].some(b => b && b.maia)) maia.load();
   render();
   dealIn();
   playSound("gameStart");
