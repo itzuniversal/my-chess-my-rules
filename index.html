@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
-<meta name="app-version" content="20261214190620">
+<meta name="app-version" content="20261214191357">
 <style>
   :root {
     color-scheme: dark;
@@ -1879,12 +1879,13 @@ function sampleMaia(pol, temp = 1) {
   return pool[0];
 }
 let lastBotThought = null;   // what the bot's last decision looked like, for its thinking time
-async function maiaMove(bot) {
+async function maiaMove(bot, avoidSac = false) {
   const st = bot.maia || { elo: 2600, temp: .35 };
   const opp = botFor(other(game.state.turn));
   const oppElo = opp ? ratingOf(other(game.state.turn)) : HUMAN_RATING;
-  const pol = await maia.policy(game.state, st.elo, oppElo);
+  let pol = await maia.policy(game.state, st.elo, oppElo);
   if (!pol) return null;
+  if (avoidSac) { const safe = pol.filter(x => !isSacrifice(game.state, x.m)); if (safe.length) pol = safe; }
   const pick = sampleMaia(pol, st.temp);
   lastBotThought = { top: pol[0].p, chosen: pick.p, options: pol.filter(x => x.p >= .05).length };
   return pick.m;
@@ -2042,7 +2043,7 @@ async function chooseBotMove(bot) {
   if (bot.brilliantFarmer) {
     const m = await farmBrilliant(key, moves);    // a Brilliant (or the setup for one) when there is one
     if (m) return m;
-    const h = await maiaMove(bot);
+    const h = await maiaMove(bot, true);
     if (h) return h;
     return farmBrilliant(key, moves, true);
   }
@@ -2065,7 +2066,7 @@ async function chooseBotMove(bot) {
 // winning without it) and plays a qualifying sacrifice whenever there is one. Otherwise he goes for
 // the sharpest good move (checks, captures, pieces heading at the enemy king) so sacrifices show up.
 async function farmBrilliant(key, moves, ordinaryToo = false) {
-  const s = game.state, me = s.turn, t0 = performance.now(), budget = 2600;
+  const s = game.state, me = s.turn, t0 = performance.now(), budget = 4200;
   const val = sc => sc.mate != null ? (sc.mate > 0 ? 100000 - sc.mate : -100000 - sc.mate) : sc.cp;
   // a position's moves, best first, with the mover's expected points (at the mover's rating)
   async function rank(state, keyStr, depth, n) {
@@ -2080,14 +2081,32 @@ async function farmBrilliant(key, moves, ordinaryToo = false) {
       .map(x => ({ ...x, w: expectedPoints(pov === "w" ? x.v : -x.v, pov) }))
       .sort((a, b) => b.v - a.v);
   }
-  // a move the game will rate Brilliant (same rule as classifyMove)
-  function brilliantIn(state, cand) {
+  // sacrifices that look Brilliant at a quick depth (shortlist; the real check is verifyBrilliant)
+  function brilliantList(state, cand) {
     const best = cand[0];
-    if (!best) return null;
-    return cand.find(c => {
-      const alt = c === best ? cand[1] : best;
-      return alt && isSacrifice(state, c.m) && best.w - c.w <= 0.02 && c.w >= 0.45 && alt.w < 0.86;
-    }) || null;
+    if (!best || !cand[1]) return [];
+    return cand.filter(c => isSacrifice(state, c.m) && best.w - c.w <= 0.05 && c.w >= 0.42 && cand[1].w < 0.9);
+  }
+  const brilliantIn = (state, cand) => brilliantList(state, cand)[0] || null;
+  // the real check: the exact rule classifyMove uses, at the depth the game rates moves with
+  // (with a little safety margin, since two searches never agree perfectly)
+  const D = player.remote || player.full ? REMOTE_ANALYSIS_DEPTH : ANALYSIS_DEPTH;
+  const toW = v => me === "w" ? v : -v;
+  let deep0 = null;
+  async function verifyBrilliant(c) {
+    if (!isSacrifice(s, c.m)) return false;
+    if (!deep0) deep0 = await player.search({ moves: key, depth: D, multipv: 2, skill: 20 });
+    const l1 = deep0 && deep0.lines[1], l2 = deep0 && deep0.lines[2];
+    if (!l1 || !l2) return false;
+    const w0 = expectedPoints(toW(val(l1.score)), me), wAlt = expectedPoints(toW(val(l2.score)), me);
+    let w1;
+    if (l1.pv[0] === uciOf(c.m)) w1 = w0;
+    else {
+      const r = await player.search({ moves: key, depth: D, multipv: 1, skill: 20, searchmoves: uciOf(c.m) });
+      if (!r || !r.lines[1]) return false;
+      w1 = expectedPoints(toW(val(r.lines[1].score)), me);
+    }
+    return w0 - w1 <= 0.015 && w1 >= 0.47 && wAlt < 0.84;
   }
   const play = (state, u) => { const m = legalMoves(state).find(x => uciOf(x) === u); return m ? applyMove(state, m) : null; };
   // does this move lead to a Brilliant chance 1 or 2 of his moves later (along the expected line)?
@@ -2118,9 +2137,13 @@ async function farmBrilliant(key, moves, ordinaryToo = false) {
     return a + Math.max(0, 4 - dist) * .6;
   };
 
-  // 1) a Brilliant right now
-  const now = brilliantIn(s, cand);
-  if (now) return now.m;
+  // 1) a Brilliant right now (each candidate checked the way the game will rate it)
+  for (const c of brilliantList(s, cand).slice(0, 3)) {
+    if (performance.now() - t0 > budget + 2500) break;
+    if (await verifyBrilliant(c)) { lastBotThought = { top: .5, options: 3 }; return c.m; }
+  }
+  // a sacrifice that isn't a sure Brilliant would only be rated "Interesting": leave those alone
+  const noSac = c => !isSacrifice(s, c.m);
 
   // 2) completely winning: nothing can be Brilliant (chess.com's rule), so he gives back just enough
   //    to get the game into Brilliant range, never below equal. Otherwise: near-best moves.
@@ -2129,24 +2152,23 @@ async function farmBrilliant(key, moves, ordinaryToo = false) {
   if (crushing) {
     const zone = cand.filter(c => c.w >= 0.52 && c.w < 0.84);
     pool = zone.length ? zone : cand.filter(c => c.w >= 0.52).sort((a, b) => a.w - b.w).slice(0, 2);
+    if (pool.some(noSac)) pool = pool.filter(noSac);
   } else {
-    pool = cand.filter(c => best.w - c.w <= 0.06);
+    pool = cand.filter(c => best.w - c.w <= 0.06 && noSac(c));
+    if (!pool.length) pool = [best];
   }
   pool.sort((a, b) => sharpness(b) - sharpness(a));
 
   // 3) plan ahead: a move in the pool that sets up a Brilliant 1-2 moves later
-  for (const c of pool.slice(0, 3)) {
+  for (const c of pool.slice(0, 5)) {
     if (performance.now() - t0 > budget) break;
     if (await setupDepth(c)) { if (crushing && c !== best) pendingSpice = true; return c.m; }
   }
   if (crushing && pool.length) { if (pool[0] !== best) pendingSpice = true; return pool[0].m; }
 
-  // 4) a near-best sacrifice still makes things sharp
-  const spicy = cand.find(c => isSacrifice(s, c.m) && best.w - c.w <= 0.05 && c.w >= 0.4);
-  if (spicy && Math.random() < .6) return spicy.m;
   // 5) nothing to farm: an ordinary move (Maia's, unless it isn't loaded)
   if (!ordinaryToo && maia.status === "ready") return null;
-  const close = cand.filter(c => best.w - c.w <= 0.03).sort((a, b) => sharpness(b) - sharpness(a));
+  const close = cand.filter(c => best.w - c.w <= 0.03 && noSac(c)).sort((a, b) => sharpness(b) - sharpness(a));
   return (close[0] || best).m;
 }
 
