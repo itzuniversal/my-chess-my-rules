@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
-<meta name="app-version" content="20261214191357">
+<meta name="app-version" content="20261214192013">
 <style>
   :root {
     color-scheme: dark;
@@ -344,9 +344,10 @@
   @keyframes trayPop { from { transform: scale(0); } }
   .sparkle { position: absolute; z-index: 8; width: 9%; height: 9%; left: 45%; top: 45%; border-radius: 50%; pointer-events: none; opacity: 0; }
   /* a Brilliant: a giant glowing shockwave rolls across the board */
-  .brill-wave, .brill-flash { position: absolute; left: 50%; top: 50%; border-radius: 50%; pointer-events: none; transform: translate(-50%, -50%); }
-  .brill-wave { width: 100%; height: 100%; border: 3px solid #9ff5e2; box-shadow: 0 0 18px 6px rgba(38,194,163,.85), inset 0 0 18px 6px rgba(38,194,163,.75); }
-  .brill-flash { width: 100%; height: 100%; background: radial-gradient(circle, rgba(190,255,240,.95) 0%, rgba(38,194,163,.55) 35%, rgba(38,194,163,0) 70%); }
+  /* drawn once at full size, then only scaled and faded: the graphics card does all the work */
+  .brill-wave, .brill-flash { position: fixed; border-radius: 50%; pointer-events: none; z-index: 60; will-change: transform, opacity; }
+  .brill-wave { background: radial-gradient(circle closest-side, rgba(38,194,163,0) 84%, rgba(38,194,163,.45) 89%, rgba(200,255,242,.95) 93%, rgba(38,194,163,.55) 96%, rgba(38,194,163,0) 100%); }
+  .brill-flash { background: radial-gradient(circle closest-side, rgba(210,255,245,.95) 0%, rgba(38,194,163,.5) 35%, rgba(38,194,163,0) 100%); }
   .moves td.new { animation: cellIn .28s cubic-bezier(.2,1,.3,1); }
   @keyframes cellIn { from { opacity: 0; transform: translateX(-8px); } }
   .feedback.fresh > * { animation: cellIn .28s cubic-bezier(.2,1,.3,1) both; }
@@ -3545,20 +3546,27 @@ function sparkleAt(sq, color, n = 12) {
 // board gets knocked as it passes (nearest first)
 function brilliantWave(sq) {
   if (reduceMotion()) return;
-  // a fixed layer over the square, so the huge rings never stretch the page (no scrollbars)
   const cell = boardEl.querySelector(`.sq[data-sq="${sq}"]`).getBoundingClientRect();
-  const box = document.createElement("div");
-  box.style.cssText = `position:fixed;left:${cell.left}px;top:${cell.top}px;width:${cell.width}px;height:${cell.height}px;z-index:60;pointer-events:none`;
-  document.body.appendChild(box);
-  box.innerHTML = '<div class="brill-flash"></div><div class="brill-wave"></div><div class="brill-wave"></div>';
-  const [flash, w1, w2] = box.children;
-  const ring = (el, delay, to) => el.animate([
-    { transform: "translate(-50%,-50%) scale(.2)", opacity: 1 },
-    { transform: `translate(-50%,-50%) scale(${to})`, opacity: 0 },
-  ], { duration: 1100, delay, easing: "cubic-bezier(.15,.7,.3,1)", fill: "both" });
-  ring(w1, 0, 26); ring(w2, 140, 19);
-  flash.animate([{ transform: "translate(-50%,-50%) scale(.3)", opacity: 1 }, { transform: "translate(-50%,-50%) scale(7)", opacity: 0 }],
-    { duration: 700, easing: "ease-out", fill: "both" });
+  const cx = cell.left + cell.width / 2, cy = cell.top + cell.height / 2;
+  // big enough to roll off the screen; position: fixed, so it never stretches the page
+  const reach = Math.min(2400, 2 * Math.hypot(Math.max(cx, innerWidth - cx), Math.max(cy, innerHeight - cy)));
+  const make = (cls, size) => {
+    const el = document.createElement("div");
+    el.className = cls;
+    el.style.cssText = `width:${size}px;height:${size}px;left:${cx - size / 2}px;top:${cy - size / 2}px;transform:scale(0)`;
+    document.body.appendChild(el);
+    return el;
+  };
+  const flashSize = cell.width * 6;
+  const flash = make("brill-flash", flashSize), w1 = make("brill-wave", reach), w2 = make("brill-wave", reach * .75);
+  const start = cell.width * .5;
+  const grow = (el, size, delay, ms) => el.animate([
+    { transform: `scale(${start / size})`, opacity: 1 },
+    { transform: "scale(1)", opacity: 0 },
+  ], { duration: ms, delay, easing: "cubic-bezier(.15,.7,.3,1)", fill: "both" });
+  grow(w1, reach, 0, 1100); grow(w2, reach * .75, 140, 1100); grow(flash, flashSize, 0, 650);
+  // every piece gets knocked as the wave reaches it (separate translate/rotate properties: no clash with
+  // the pieces' own transforms, and the animation stays off the main thread)
   const [x0, y0] = cellXY(sq);
   for (const el of boardEl.querySelectorAll(".sq .piece")) {
     const t = +el.closest(".sq").dataset.sq;
@@ -3566,14 +3574,14 @@ function brilliantWave(sq) {
     const [x, y] = cellXY(t), dx = x - x0, dy = y - y0, d = Math.hypot(dx, dy) || 1;
     const push = Math.max(4, 16 - d * 1.6), px = dx / d * push, py = dy / d * push, rot = (Math.random() - .5) * 26;
     el.animate([
-      { transform: "translate(0,0) rotate(0)" },
-      { transform: `translate(${px}%, ${py - 10}%) rotate(${rot}deg) scale(1.06)`, offset: .25 },
-      { transform: `translate(${-px * .4}%, ${-py * .4}%) rotate(${-rot * .5}deg)`, offset: .55 },
-      { transform: `translate(${px * .15}%, ${py * .15}%) rotate(${rot * .2}deg)`, offset: .8 },
-      { transform: "translate(0,0) rotate(0)" },
-    ], { duration: 650, delay: d * 55, easing: "ease-out", composite: "add" });
+      { translate: "0 0", rotate: "0deg" },
+      { translate: `${px}% ${py - 10}%`, rotate: `${rot}deg`, offset: .25 },
+      { translate: `${-px * .4}% ${-py * .4}%`, rotate: `${-rot * .5}deg`, offset: .55 },
+      { translate: `${px * .15}% ${py * .15}%`, rotate: `${rot * .2}deg`, offset: .8 },
+      { translate: "0 0", rotate: "0deg" },
+    ], { duration: 650, delay: d * 55, easing: "ease-out" });
   }
-  setTimeout(() => box.remove(), 1400);
+  setTimeout(() => { flash.remove(); w1.remove(); w2.remove(); }, 1400);
 }
 function shockwave(sq) {
   if (reduceMotion()) return;
