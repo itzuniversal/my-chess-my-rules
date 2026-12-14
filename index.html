@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
-<meta name="app-version" content="20261214030340">
+<meta name="app-version" content="20261214031615">
 <style>
   :root {
     color-scheme: dark;
@@ -234,7 +234,7 @@
   .laser-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 74; pointer-events: none; }
   .board.obliterate { animation: obliterate .9s ease-out; }
   /* the board has been blown to pieces: only a scorched hole is left */
-  .board.shattered { background: radial-gradient(circle, rgba(0,0,0,.45) 0%, rgba(20,8,2,.25) 45%, rgba(0,0,0,0) 72%) !important; box-shadow: none; }
+  .board.shattered { background: #000 !important; box-shadow: 0 0 0 1px #000, 0 6px 24px rgba(0,0,0,.6); }
   .board.shattered > .sq, .board.shattered > .fx, .board.shattered > .fx-under, .board.shattered > .arrows { visibility: hidden; }
   @keyframes obliterate {
     0% { transform: none; filter: none; }
@@ -442,6 +442,7 @@
     pointer-events: none;
   }
   .bubble.show { opacity: 1; transform: none; }
+  .bubble.rage { max-width: min(460px, 92%); font-size: 15px; font-weight: 800; color: #b3120a; }
   .bubble.at-bottom { top: auto; bottom: 44px; transform-origin: 20px 100%; }
   .bubble.at-bottom::before { top: auto; bottom: -7px; border-bottom: 0; border-top: 7px solid #fff; }
   .bubble::before {
@@ -2315,35 +2316,35 @@ const DIALOGUE = {
       "ONE MORE MISSED MATE. ONE MORE. I SWEAR TO GOD.",
     ],
     warnChairs: ["Why did that piece just go back?", "Stop moving the same piece back and forth."],
-    rage_queenNotMate: ["WHAT THE FUCK?! WHY DID YOU KILL THEIR QUEEN?! THAT WAS CHECKMATE IN ONE MOVE! YOU STUPID ASS HUMAN. YOU'LL BE MY FIRST TARGET WHEN AI TAKES OVER THE FUCKING WORLD."],
-    rage_missedMates: ["FIVE. FIVE MATES IN ONE. ARE YOU FUCKING STUPID?!"],
-    rage_musicalChairs: ["WHY THE FUCK ARE YOU PLAYING MUSICAL CHAIRS WITH YOUR PIECES?!"],
-    rage_hoverMate: ["YOU WERE HOVERING OVER CHECKMATE. YOU WERE ON THE SQUARE. AND YOU PUT THE PIECE BACK?! ARE YOU FUCKING STUPID?!"],
-    rage_hoverBest: ["YOU HAD IT. YOU WERE HOVERING OVER THE RIGHT MOVE. AND THEN YOU PLAYED THAT?! WHAT THE FUCK?!"],
-    rage_undoMate: ["YOU UNDID CHECKMATE?! YOU HAD CHECKMATE AND YOU TOOK IT BACK?!"],
-    rage_undoWorse: ["YOU PLAYED THE GOOD MOVE. YOU TOOK IT BACK. FOR THIS?! ARE YOU FUCKING STUPID?!"],
-    rage_sameBlunder: ["YOU UNDID THE BLUNDER... TO PLAY THE EXACT SAME BLUNDER AGAIN?! WHAT THE FUCK?!"],
-    rage_wastedSac: ["YOU SACRIFICED A PIECE AND THEN DID NOTHING WITH IT?! WHAT WAS THE PLAN?! WHAT WAS THE FUCKING PLAN?!"],
-    rage_blunders: ["THREE BLUNDERS. THREE. ARE YOU FUCKING STUPID?!"],
-    rage_stalemate: ["STALEMATE?! YOU WERE WINNING! YOU HAD EVERYTHING! AND YOU GAVE ME NO SQUARES?! IT'S A DRAW! A FUCKING DRAW!"],
-    rage_threwDraw: ["YOU WERE COMPLETELY WINNING AND YOU DREW?! HOW?! HOW DO YOU DO THAT?! EXPLAIN IT TO ME! SLOWLY!"],
-    rage_bongcloud: ["THE BONGCLOUD?! AGAINST ME?! YOU THINK YOU'RE MAGNUS?! YOU'RE NOT MAGNUS! YOU'RE NOT EVEN MAGNUS'S CAT!"],
-    rage_kingWalk: ["WHERE IS YOUR KING GOING?! IT'S NOT A FUCKING TOURIST! STOP TAKING IT ON VACATION!"],
-    rage_queenParty: ["HOW MANY TIMES ARE YOU GOING TO MOVE YOUR QUEEN?! DEVELOP YOUR PIECES! YOU HAVE OTHER PIECES! THEY'RE RIGHT THERE!"],
-    rage_onePiece: ["YOU'VE MOVED THE SAME PIECE FIVE TIMES IN A ROW! THE OTHER PIECES ARE WATCHING! THEY'RE BORED! THEY'RE LEAVING!"],
-    rage_underpromo: ["YOU UNDERPROMOTED?! WHY?! THE QUEEN WAS RIGHT THERE! THE QUEEN IS ALWAYS RIGHT THERE! WHAT IS WRONG WITH YOU?!"],
-    rage_allowMate: ["YOU JUST LET ME MATE YOU IN ONE! YOU HAD OTHER MOVES! ANY OTHER MOVE! LITERALLY ANY OTHER MOVE!"],
-    rage_enPassant: ["GOOGLE EN PASSANT! GOOGLE IT! RIGHT NOW! THE BEST MOVE WAS EN PASSANT AND YOU DIDN'T EVEN SEE IT!"],
-    rage_afk: ["ARE YOU STILL THERE?! DID YOU FALL ASLEEP?! I'M SITTING HERE WAITING FOR YOU LIKE AN IDIOT!"],
-    rage_premoveBlunder: ["YOU PREMOVED A BLUNDER?! YOU DIDN'T EVEN LOOK?! YOU JUST CLICKED AND PRAYED?!"],
-    rage_thoughtForever: ["YOU THOUGHT FOR THAT LONG... AND YOU PLAYED THAT?! WHAT WERE YOU THINKING ABOUT?! LUNCH?!"],
-    rage_hungQueen: ["YOU HUNG YOUR QUEEN! YOUR QUEEN! THE MOST IMPORTANT PIECE! JUST SITTING THERE! FOR FREE!"],
-    rage_badSac: ["THAT'S NOT A SACRIFICE. THAT'S A DONATION. YOU JUST GAVE ME A PIECE BECAUSE YOU FELT LIKE IT."],
-    rage_spiteCheck: ["PATZER SEES CHECK, PATZER GIVES CHECK! AND NOW YOU'RE DOWN A PIECE! WAS IT WORTH IT?!"],
-    rage_threwWin: ["YOU WERE TOTALLY WINNING! TOTALLY! AND NOW YOU'RE NOT! HOW DO YOU THROW THAT?! HOW?!"],
-    rage_undoSpam: ["STOP PRESSING UNDO! THIS ISN'T A VIDEO GAME! THERE ARE NO SAVE POINTS IN CHESS!"],
-    rage_missedFree: ["I KEEP GIVING YOU FREE STUFF AND YOU KEEP NOT TAKING IT! WHAT DO YOU WANT?! A GIFT CARD?!"],
-    rage_ignoredQueen: ["MY QUEEN WAS HANGING! IT WAS FREE! IT WAS LITERALLY FREE AND YOU DIDN'T TAKE IT! ARE YOU BLIND?!"],
+    rage_queenNotMate: ["WHAT THE FUCK?!!! WHY DID YOU KILL THEIR QUEEN?!!! THAT WAS CHECKMATE IN ONE MOVE!!! ONE MOVE!!! THE GAME WAS OVER AND YOU WENT SHOPPING FOR MATERIAL LIKE A FUCKING RACCOON IN A DUMPSTER!!! YOU STUPID ASS HUMAN!!! YOU'LL BE MY FIRST TARGET WHEN AI TAKES OVER THE FUCKING WORLD!!!"],
+    rage_missedMates: ["FIVE!!! FIVE MATES IN ONE!!! I COUNTED EVERY SINGLE ONE OF THEM AND YOU WALKED PAST ALL OF THEM LIKE THEY WERE FUCKING INVISIBLE!!! THE KING WAS RIGHT THERE!!! IT WAS BEGGING YOU!!! ARE YOU FUCKING STUPID OR ARE YOU DOING THIS TO ME ON PURPOSE?!!!"],
+    rage_musicalChairs: ["WHY THE FUCK ARE YOU PLAYING MUSICAL CHAIRS WITH YOUR PIECES?!!! BACK AND FORTH!!! BACK AND FORTH!!! THE MUSIC STOPPED TEN MOVES AGO, YOU FUCKING MORON!!! PICK A SQUARE!!! ANY SQUARE!!! JUST STAY THERE!!!"],
+    rage_hoverMate: ["YOU WERE HOVERING OVER CHECKMATE!!! YOU WERE ON THE SQUARE!!! YOUR FUCKING MOUSE WAS RIGHT THERE!!! AND YOU PUT THE PIECE BACK?!!! WHAT THE ACTUAL FUCK IS WRONG WITH YOU?!!! DID YOUR HAND HAVE A SEIZURE OR IS YOUR BRAIN JUST FUCKING UNPLUGGED?!!!"],
+    rage_hoverBest: ["YOU HAD IT!!! YOU WERE HOVERING OVER THE RIGHT MOVE!!! THE BEST MOVE!!! STOCKFISH WAS PROUD OF YOU FOR ONE FUCKING SECOND!!! AND THEN YOU DRAGGED IT AWAY AND PLAYED THAT GARBAGE INSTEAD?!!! WHAT THE ACTUAL FUCK ARE YOU DOING, YOU FUCKING MORON?!!!"],
+    rage_undoMate: ["YOU UNDID CHECKMATE?!!! YOU WON!!! THE GAME WAS FUCKING OVER!!! YOU HAD CHECKMATE ON THE BOARD AND YOU PRESSED UNDO?!!! WHO DOES THAT?!!! NOBODY!!! NOBODY IN THE HISTORY OF THIS GAME HAS EVER BEEN THIS FUCKING STUPID!!!"],
+    rage_undoWorse: ["YOU PLAYED THE GOOD MOVE!!! YOU ACTUALLY PLAYED IT!!! THEN YOU TOOK IT BACK!!! FOR THIS?!!! FOR THIS PIECE OF SHIT MOVE?!!! YOU HAD A SECOND CHANCE TO BE WRONG AND YOU TOOK IT WITH BOTH FUCKING HANDS!!!"],
+    rage_sameBlunder: ["YOU UNDID THE BLUNDER!!! GOOD!!! GREAT!!! AND THEN YOU PLAYED THE EXACT SAME FUCKING BLUNDER AGAIN?!!! THE SAME MOVE!!! THE SAME SQUARE!!! WHY DID YOU EVEN PRESS UNDO, YOU ABSOLUTE FUCKING WALNUT?!!!"],
+    rage_wastedSac: ["YOU SACRIFICED A PIECE AND THEN DID NOTHING WITH IT?!!! NOTHING!!! WHAT WAS THE PLAN?!!! WHAT WAS THE FUCKING PLAN?!!! YOU THREW A PIECE OFF A CLIFF AND THEN WENT TO MAKE A SANDWICH!!! THAT'S NOT A SACRIFICE, THAT'S A FUCKING FUNERAL!!!"],
+    rage_blunders: ["THREE BLUNDERS!!! THREE!!! ONE, TWO, THREE!!! I'VE SEEN BETTER CHESS FROM A FUCKING ROOMBA BUMPING INTO THE BOARD!!! ARE YOU FUCKING STUPID?!!! DO YOU KNOW HOW THE PIECES MOVE?!!! DO YOU KNOW WHAT A CHESSBOARD IS?!!!"],
+    rage_stalemate: ["STALEMATE?!!! STALEMATE?!!! YOU WERE WINNING!!! YOU HAD EVERYTHING!!! A WHOLE ARMY AGAINST MY NAKED KING AND YOU GAVE ME NO FUCKING SQUARES!!! IT'S A DRAW!!! A FUCKING DRAW!!! YOU TURNED A WIN INTO A HANDSHAKE, YOU BRAINLESS FUCKING CLOWN!!!"],
+    rage_threwDraw: ["YOU WERE COMPLETELY WINNING AND YOU DREW?!!! HOW?!!! HOW DO YOU DO THAT?!!! EXPLAIN IT TO ME!!! SLOWLY!!! USE SMALL WORDS!!! BECAUSE I CANNOT UNDERSTAND HOW A HUMAN BEING WITH A WORKING FUCKING BRAIN THROWS AWAY A WON GAME LIKE THAT!!!"],
+    rage_bongcloud: ["THE BONGCLOUD?!!! AGAINST ME?!!! YOU THINK YOU'RE MAGNUS?!!! YOU'RE NOT MAGNUS!!! YOU'RE NOT EVEN MAGNUS'S FUCKING CAT!!! YOU WALKED YOUR KING OUT ON MOVE TWO LIKE IT'S GOING TO GET THE FUCKING MAIL!!! GET IT BACK HOME RIGHT NOW!!!"],
+    rage_kingWalk: ["WHERE THE FUCK IS YOUR KING GOING?!!! IT'S NOT A TOURIST!!! STOP TAKING IT ON VACATION!!! THE QUEENS ARE STILL ON THE BOARD, YOU FUCKING MORON!!! CASTLE!!! CASTLING EXISTS!!! IT HAS EXISTED FOR FIVE HUNDRED FUCKING YEARS!!!"],
+    rage_queenParty: ["HOW MANY FUCKING TIMES ARE YOU GOING TO MOVE YOUR QUEEN?!!! DEVELOP YOUR PIECES!!! YOU HAVE OTHER PIECES!!! THEY'RE RIGHT THERE!!! THE KNIGHTS ARE CRYING!!! THE BISHOPS ARE FILING FOR UNEMPLOYMENT!!! YOUR QUEEN IS DOING EVERYTHING AND SHE'S FUCKING EXHAUSTED!!!"],
+    rage_onePiece: ["YOU'VE MOVED THE SAME PIECE FIVE FUCKING TIMES IN A ROW!!! FIVE!!! THE OTHER PIECES ARE WATCHING!!! THEY'RE BORED!!! THEY'RE PACKING THEIR BAGS!!! THEY'RE LEAVING!!! YOU HAVE SIXTEEN PIECES AND YOU'RE PLAYING WITH ONE LIKE A FUCKING TODDLER WITH A FAVORITE TOY!!!"],
+    rage_underpromo: ["YOU UNDERPROMOTED?!!! WHY?!!! WHY WOULD YOU DO THAT?!!! THE QUEEN WAS RIGHT THERE!!! THE QUEEN IS ALWAYS RIGHT THERE!!! YOU WALKED A PAWN ACROSS THE ENTIRE FUCKING BOARD AND THEN PICKED THE WORSE PIECE!!! WHAT THE FUCK IS WRONG WITH YOU?!!!"],
+    rage_allowMate: ["YOU JUST LET ME MATE YOU IN ONE!!! IN ONE!!! YOU HAD OTHER MOVES!!! ANY OTHER MOVE!!! LITERALLY ANY OTHER FUCKING MOVE ON THE ENTIRE BOARD!!! AND YOU PICKED THE ONE THAT LOSES ON THE SPOT!!! DO YOU EVEN LOOK AT WHAT I'M DOING?!!! DO YOU LOOK AT ANYTHING?!!!"],
+    rage_enPassant: ["GOOGLE EN PASSANT!!! GOOGLE IT!!! RIGHT FUCKING NOW!!! THE BEST MOVE ON THE BOARD WAS EN PASSANT AND YOU DIDN'T EVEN SEE IT!!! HOLY HELL!!! THE ONE RULE THE ENTIRE INTERNET WON'T SHUT UP ABOUT AND YOU STILL FUCKING MISSED IT!!!"],
+    rage_afk: ["ARE YOU STILL THERE?!!! DID YOU FALL ASLEEP?!!! DID YOU DIE?!!! I'M SITTING HERE WAITING FOR YOU LIKE A FUCKING IDIOT!!! IT'S YOUR MOVE!!! IT'S BEEN YOUR MOVE FOR A YEAR AND A HALF!!! MOVE A PIECE!!! ANY FUCKING PIECE!!!"],
+    rage_premoveBlunder: ["YOU PREMOVED A BLUNDER?!!! YOU DIDN'T EVEN LOOK?!!! YOU DIDN'T EVEN WAIT TO SEE WHAT I PLAYED?!!! YOU JUST CLICKED AND PRAYED LIKE A FUCKING SLOT MACHINE ADDICT!!! THIS ISN'T BULLET, THERE'S NO FUCKING CLOCK, YOU HAD ALL THE TIME IN THE WORLD!!!"],
+    rage_thoughtForever: ["YOU THOUGHT FOR THAT LONG!!! THAT FUCKING LONG!!! AND YOU PLAYED THAT?!!! WHAT WERE YOU THINKING ABOUT?!!! LUNCH?!!! YOUR TAXES?!!! BECAUSE IT SURE AS FUCK WASN'T CHESS!!! I AGED TEN YEARS WAITING FOR THAT GARBAGE!!!"],
+    rage_hungQueen: ["YOU HUNG YOUR QUEEN!!! YOUR QUEEN!!! THE MOST POWERFUL PIECE ON THE FUCKING BOARD!!! JUST SITTING THERE!!! FOR FREE!!! WITH A LITTLE BOW ON TOP!!! WHAT THE ACTUAL FUCK ARE YOU DOING, YOU FUCKING MORON?!!! DO YOU WANT TO LOSE?!!! IS THAT IT?!!!"],
+    rage_badSac: ["THAT'S NOT A SACRIFICE!!! THAT'S A FUCKING DONATION!!! YOU JUST GAVE ME A PIECE BECAUSE YOU FELT LIKE IT!!! THERE'S NO ATTACK!!! THERE'S NO PLAN!!! THERE'S NOTHING!!! YOU'RE NOT TAL, YOU'RE A FUCKING CHARITY!!!"],
+    rage_spiteCheck: ["PATZER SEES CHECK, PATZER GIVES CHECK!!! AND NOW YOU'RE DOWN A FUCKING PIECE!!! WAS IT WORTH IT?!!! WAS THAT ONE LITTLE CHECK WORTH IT?!!! I JUST MOVED MY KING AND NOW YOUR PIECE IS GONE!!! CONGRATULATIONS, YOU FUCKING GENIUS!!!"],
+    rage_threwWin: ["YOU WERE TOTALLY WINNING!!! TOTALLY!!! COMPLETELY!!! THE BAR WAS ALL THE WAY UP!!! AND NOW YOU'RE NOT!!! ONE MOVE!!! ONE FUCKING MOVE AND IT'S ALL GONE!!! HOW DO YOU THROW THAT?!!! HOW?!!! I'M GOING TO LOSE MY FUCKING MIND!!!"],
+    rage_undoSpam: ["STOP PRESSING UNDO!!! STOP IT!!! THIS ISN'T A FUCKING VIDEO GAME!!! THERE ARE NO SAVE POINTS IN CHESS!!! EVERY TIME YOU PRESS THAT BUTTON A GRANDMASTER SOMEWHERE FUCKING DIES!!! PLAY A MOVE AND LIVE WITH IT LIKE AN ADULT!!!"],
+    rage_missedFree: ["I KEEP GIVING YOU FREE STUFF AND YOU KEEP NOT FUCKING TAKING IT!!! FREE PIECES!!! FREE MATERIAL!!! I'M HANDING IT TO YOU ON A FUCKING PLATTER!!! WHAT DO YOU WANT?!!! A GIFT CARD?!!! A WRITTEN INVITATION?!!! TAKE THE FUCKING PIECE!!!"],
+    rage_ignoredQueen: ["MY QUEEN WAS HANGING!!! IT WAS FREE!!! IT WAS LITERALLY FREE AND YOU DIDN'T TAKE IT!!! ARE YOU FUCKING BLIND?!!! DO YOU NEED GLASSES?!!! I'LL BUY YOU GLASSES!!! I'LL BUY YOU A FUCKING TELESCOPE!!! IT WAS RIGHT THERE, YOU ABSOLUTE MORON!!!"],
     warnKing: ["Why is your king walking around?", "Put the king back. Castle. Please."],
     warnQueen: ["That's a lot of queen moves.", "Develop something that isn't the queen. Please."],
     warnAfk: ["Hello? It's your move.", "Are you there? It's your move."],
@@ -2351,12 +2352,14 @@ const DIALOGUE = {
     warnFree: ["That was free. You didn't take it.", "Free piece. You left it. Okay."],
     ohMy: ["OH. MY. [unintelligible]", "OH. MY. [unintelligible]"],
     roast: [
-      "YOU SHOULD BE DISOWNED BY YOURSELF. LOOK IN THE MIRROR AND TELL THAT PERSON THEY'RE NO LONGER WELCOME IN YOUR FAMILY.",
-      "I'M GOING TO GET THE FUCKING FIRING SQUAD ON YOUR ASS. FULL SQUAD. NO BLINDFOLD. YOU DON'T DESERVE ONE.",
-      "DELETE THE APP. DELETE IT RIGHT NOW. THEN DELETE THE PHONE. THEN GO OUTSIDE AND NEVER LOOK AT A CHESSBOARD AGAIN.",
-      "YOUR ELO IS A TYPO. SOMEBODY ADDED A DIGIT BY ACCIDENT AND NOBODY HAD THE HEART TO TELL YOU.",
-      "I'VE SEEN PIGEONS PLAY BETTER CHESS. PIGEONS. THEY KNOCK THE PIECES OVER AND STRUT AROUND, AND THEY STILL WOULDN'T HAVE PLAYED THAT.",
-      "YOUR PIECES ARE FILING A RESTRAINING ORDER AGAINST YOU. EVERY SINGLE ONE OF THEM. EVEN THE PAWNS.",
+      "YOU SHOULD BE DISOWNED BY YOURSELF!!! LOOK IN THE MIRROR AND TELL THAT PERSON THEY'RE NO LONGER WELCOME IN YOUR FAMILY!!! CHANGE THE LOCKS!!! BLOCK YOUR OWN NUMBER!!! YOU DON'T DESERVE YOUR OWN FUCKING COMPANY!!!",
+      "I'M GOING TO GET THE FUCKING FIRING SQUAD ON YOUR ASS!!! FULL SQUAD!!! NO BLINDFOLD!!! YOU DON'T DESERVE ONE!!! AND THE LAST THING YOU'LL SEE IS THIS FUCKING GAME ON REPLAY!!!",
+      "DELETE THE APP!!! DELETE IT RIGHT NOW!!! THEN DELETE THE PHONE!!! THEN THROW THE COMPUTER IN A FUCKING LAKE!!! THEN GO OUTSIDE AND NEVER LOOK AT A CHESSBOARD AGAIN FOR AS LONG AS YOU FUCKING LIVE!!!",
+      "YOUR ELO IS A TYPO!!! SOMEBODY ADDED A DIGIT BY ACCIDENT AND NOBODY HAD THE HEART TO TELL YOU!!! WELL I'M TELLING YOU!!! YOU'RE NOT RATED, YOU'RE A FUCKING CLERICAL ERROR!!!",
+      "I'VE SEEN PIGEONS PLAY BETTER CHESS!!! PIGEONS!!! THEY KNOCK THE PIECES OVER, SHIT ON THE BOARD AND STRUT AROUND LIKE THEY WON, AND THEY STILL WOULDN'T HAVE PLAYED THAT FUCKING MOVE!!!",
+      "YOUR PIECES ARE FILING A RESTRAINING ORDER AGAINST YOU!!! EVERY SINGLE ONE OF THEM!!! EVEN THE FUCKING PAWNS!!! THEY WANT FIVE HUNDRED FEET BETWEEN THEM AND YOUR DISGUSTING LITTLE MOUSE!!!",
+      "WHAT THE ACTUAL FUCK ARE YOU DOING, YOU FUCKING MORON?!!! I HAVE COACHED THOUSANDS OF PEOPLE!!! THOUSANDS!!! AND YOU ARE THE ONLY ONE WHO HAS EVER MADE ME WANT TO BURN THE ENTIRE FUCKING BOARD DOWN!!! SO THAT'S WHAT I'M GOING TO DO!!!",
+      "CHESS DOESN'T WANT YOU!!! CHESS IS FOURTEEN HUNDRED YEARS OLD AND IT HAS NEVER BEEN THIS FUCKING EMBARRASSED!!! KINGS HAVE DIED, EMPIRES HAVE FALLEN, AND THIS GAME IS STILL THE WORST THING THAT'S EVER HAPPENED TO IT!!!",
     ],
   },
   gothamchess: {
@@ -2644,15 +2647,17 @@ function levyRememberUndo() {
 let raging = false, obliterated = false;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // his recorded voice lines (assets/levy), in the same order as his lines in DIALOGUE
-const LEVY_VOICE = {
+const LEVY_VOICE = {   // file names in assets/levy (v2/ = the rewritten lines)
   ohMy: ["oh_my_1", "oh_my_2"],
-  rage_queenNotMate: ["rage_queen"], rage_missedMates: ["rage_missed_mates"], rage_musicalChairs: ["rage_musical_chairs"],
-  rage_hoverMate: ["rage_hover_mate"], rage_hoverBest: ["rage_hover_best"], rage_undoMate: ["rage_undo_mate"],
-  rage_undoWorse: ["rage_undo_worse"], rage_sameBlunder: ["rage_same_blunder"], rage_wastedSac: ["rage_wasted_sac"],
-  rage_blunders: ["rage_blunders"],
-  roast: ["roast_disowned", "roast_firing_squad", "roast_delete", "roast_typo", "roast_pigeons", "roast_restraining"],
   warnMate: ["warn_mate_1", "warn_mate_2", "warn_mate_3", "warn_mate_4"],
   warnChairs: ["warn_chairs"],
+  rage_queenNotMate: ["v2/rage_queen_not_mate"], rage_missedMates: ["v2/rage_missed_mates"], rage_musicalChairs: ["v2/rage_musical_chairs"], rage_hoverMate: ["v2/rage_hover_mate"], rage_hoverBest: ["v2/rage_hover_best"], rage_undoMate: ["v2/rage_undo_mate"], rage_undoWorse: ["v2/rage_undo_worse"], rage_sameBlunder: ["v2/rage_same_blunder"], rage_wastedSac: ["v2/rage_wasted_sac"], rage_blunders: ["v2/rage_blunders"], rage_stalemate: ["v2/rage_stalemate"], rage_threwDraw: ["v2/rage_threw_draw"], rage_bongcloud: ["v2/rage_bongcloud"], rage_kingWalk: ["v2/rage_king_walk"], rage_queenParty: ["v2/rage_queen_party"], rage_onePiece: ["v2/rage_one_piece"], rage_underpromo: ["v2/rage_underpromo"], rage_allowMate: ["v2/rage_allow_mate"], rage_enPassant: ["v2/rage_en_passant"], rage_afk: ["v2/rage_afk"], rage_premoveBlunder: ["v2/rage_premove_blunder"], rage_thoughtForever: ["v2/rage_thought_forever"], rage_hungQueen: ["v2/rage_hung_queen"], rage_badSac: ["v2/rage_bad_sac"], rage_spiteCheck: ["v2/rage_spite_check"], rage_threwWin: ["v2/rage_threw_win"], rage_undoSpam: ["v2/rage_undo_spam"], rage_missedFree: ["v2/rage_missed_free"], rage_ignoredQueen: ["v2/rage_ignored_queen"],
+  roast: ["v2/roast_disowned", "v2/roast_firing_squad", "v2/roast_delete", "v2/roast_typo", "v2/roast_pigeons", "v2/roast_restraining", "v2/roast_moron", "v2/roast_chess_hates_you"],
+  warnKing: ["v2/warn_king_1", "v2/warn_king_2"],
+  warnQueen: ["v2/warn_queen_1", "v2/warn_queen_2"],
+  warnAfk: ["v2/warn_afk_1", "v2/warn_afk_2"],
+  warnUndo: ["v2/warn_undo_1", "v2/warn_undo_2"],
+  warnFree: ["v2/warn_free_1", "v2/warn_free_2"],
 };
 const SFX_HITS = [1, 2, 3, 4, 5, 6].map(n => `assets/sfx/hit_${n}.mp3`);
 const SFX_BIG = [1, 2, 3, 4, 5, 6].map(n => `assets/sfx/explosion_${n}.mp3`);
@@ -2667,6 +2672,7 @@ function playSfx(file, vol = 1) { try { const a = new Audio(file); a.volume = vo
 function showBubble(line, color, ms) {
   const el = $("bubble");
   el.classList.toggle("at-bottom", color === (flipped ? "b" : "w"));
+  el.classList.toggle("rage", /!!!/.test(line));
   el.textContent = line;
   el.classList.remove("show"); void el.offsetWidth; el.classList.add("show");
   bubblePriority = 10;
