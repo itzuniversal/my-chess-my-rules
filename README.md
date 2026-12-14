@@ -64,36 +64,6 @@ He'll also rage at other bots in Bot vs Bot. Put him against Pip and watch.
 
 ---
 
-## For the person running it
-
-### Files
-```
-index.html        the whole game
-config.js         optional: where to find a Stockfish server (empty = run in the browser)
-assets/           boards, pieces, sounds, rating icons, bot pictures and voices
-publish.py        stamps a new version and pushes it live
-build_assets.py   rebuilds assets/themes.js and assets/pieces.js after adding boards or pieces
-server/           optional Stockfish server (Node), not needed
-render.yaml       optional one-click setup for that server on Render
-LEVY_LINES.md     Levy's lines and the file name each recording goes in
-WITTY_LINES.md    Witty Alien's lines and the file name each recording goes in
-```
-
-### Publishing a change
-```
-python publish.py "what changed"
-```
-That stamps a new version, commits, and pushes to GitHub. GitHub Pages puts it live in about a minute, and anyone with the game open gets the new version automatically.
-
-### Adding boards or pieces
-Drop the files into `assets/boards/` or `assets/pieces/<set name>/` (same file names as the other sets), then run `python build_assets.py` and publish.
-
-### Adding voice lines
-Bot lines can be voiced by dropping an MP3 with the right name into the bot's folder (`assets/levy/`, `assets/witty/`). `LEVY_LINES.md` and `WITTY_LINES.md` list every line and its file name. A line without a recording just shows as text.
-
-### The optional server
-The game runs everything in the browser and doesn't need a server. If you ever want Stockfish running on a server instead (for example on weak phones), `server/` and `render.yaml` set that up on Render, and you point `config.js` at it.
-
 ## Credits
 - **Stockfish 19** (GPL-3.0), loaded from unpkg.
 - **Maia 3** by the CSSLab at the University of Toronto (maiachess.com, GPL-3.0), loaded from their public GitHub, running on ONNX Runtime Web.
