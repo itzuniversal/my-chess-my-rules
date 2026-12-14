@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
-<meta name="app-version" content="20261214071837">
+<meta name="app-version" content="20261214183210">
 <style>
   :root {
     color-scheme: dark;
@@ -1058,6 +1058,9 @@ function renderStatus() {
     el.classList.add("alert");
   } else if (inCheck(s)) {
     el.textContent = `${s.turn === "w" ? "White" : "Black"} is in check!`;
+    el.classList.add("alert");
+  } else if (raging) {
+    el.textContent = "Anguished Levy is losing it…";
     el.classList.add("alert");
   } else if (isBotGame()) {
     const b = botFor(s.turn);
@@ -2233,8 +2236,9 @@ function startGame(bot, humanColor, matchBots) {
   hideBubble(); commented.clear(); shownBadgeKey = ""; toppleKey = -1; liftSq = -1;
   fxLayer().innerHTML = ""; $("fxUnder").innerHTML = ""; boardEl.classList.remove("shake");
   clearArrows(); mateRantDone = false;
-  raging = false; obliterated = false; levyReset();
-  if (rageFx) { if (rageFx.fire) rageFx.fire.stop(); if (rageFx.fx) rageFx.fx.stop(); rageFx = null; }
+  raging = false; obliterated = false; levyReset(); gameId++; animUntil = 0; lastBotThought = null;
+  document.querySelector(".board-col").style.transform = "";
+  if (rageFx) { if (rageFx.fire) rageFx.fire.stop(); if (rageFx.fx) rageFx.fx.kill(); rageFx = null; }
   if (levyAudio) { levyAudio.pause(); levyAudio = null; }
   document.querySelectorAll(".raging").forEach(el => el.classList.remove("raging"));
   document.querySelectorAll(".laser-canvas, .rage-vignette, .eye-glow").forEach(el => el.remove());
@@ -2832,6 +2836,7 @@ function levyRememberUndo() {
 
 /* ---------- the rage: fire, laser eyes, every piece blown up, then the board ---------- */
 let raging = false, obliterated = false;
+let gameId = 0;   // bumped by every new game: anything async (a rage, a delayed trigger) checks it's still its game
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // his recorded voice lines (assets/levy), in the same order as his lines in DIALOGUE
 const LEVY_VOICE = {   // file names in assets/levy (v2/ = the rewritten lines)
@@ -2893,9 +2898,10 @@ function levySay(event, idx = null) {
 }
 
 let rageFx = null;   // { fire, fx } while he rages
-async function levyRage(reason) {
+async function levyRage(reason, forGame = gameId) {
   const c = levyColor();
-  if (!c || raging || game.result) return;
+  if (!c || raging || game.result || forGame !== gameId) return;
+  const id = gameId, still = () => id === gameId && raging;
   raging = true;
   stopBot(); premoves = []; selected = -1; render();
   hideBubble();
@@ -2905,10 +2911,14 @@ async function levyRage(reason) {
     const a = levyAudio;
     await new Promise(res => { a.addEventListener("ended", res, { once: true }); setTimeout(res, 5000); });
   }
+  if (!still()) return;
   await levySay("ohMy");
+  if (!still()) return;
   await levySay("rage_" + reason, 0);
+  if (!still()) return;
   await levySay("roast");
-  await laserShow(c);
+  if (!still()) return;
+  await laserShow(c, still);
 }
 
 // his avatar: cut out of its background, real fire burning behind him, eyes glowing
@@ -3107,6 +3117,7 @@ function makeFx() {
       }
     },
     stop() { alive = false; },
+    kill() { alive = false; parts.length = 0; beams.length = 0; flash = null; shake = 0; cracks = null; cv.remove(); vig.remove(); if (shaker) shaker.style.transform = ""; },
   };
   (function frame(now) {
     now = now || performance.now();
@@ -3327,7 +3338,7 @@ function makeShards(w, h) {
   });
 }
 
-async function laserShow(c) {
+async function laserShow(c, still = () => true) {
   animUntil = performance.now() + 120000;   // hold off board redraws while pieces explode
   const fx = makeFx();
   if (rageFx) rageFx.fx = fx;
@@ -3338,6 +3349,7 @@ async function laserShow(c) {
     return EYES.map(([x, y]) => [r.left + r.width * x, r.top + r.height * y]);
   });
   await sleep(400);
+  if (!still()) return fx.kill();
   const pieces = [...boardEl.querySelectorAll(".sq .piece")].sort(() => Math.random() - .5);
   let k = 0;
   while (k < pieces.length) {
@@ -3347,6 +3359,7 @@ async function laserShow(c) {
     const pts = batch.map(el => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
     pts.forEach((pt, j) => fx.beam(n === 2 ? j : (k % 2), pt, 85));
     await sleep(55);
+    if (!still()) return fx.kill();
     batch.forEach((el, j) => {
       const white = el.classList.contains("w");
       el.style.visibility = "hidden";
@@ -3360,6 +3373,7 @@ async function laserShow(c) {
   }
   // the whole board goes: glowing cracks spread out from the middle, explosions go off along them, then it breaks apart
   const br = boardEl.getBoundingClientRect();
+  if (!still()) return fx.kill();
   const snap = await boardSnapshot(br);
   const shards = makeShards(br.width, br.height);
   shards.forEach(s => { s.ax = br.left + s.cx; s.ay = br.top + s.cy; });
@@ -3370,6 +3384,7 @@ async function laserShow(c) {
   fx.shake(10);
   for (let i = 0; i < 10; i++) {
     setTimeout(() => {
+      if (!still()) return;
       const a = Math.random() * 6.283, d = (i + 2) / 12 * br.width * .45;
       fx.burst(mid[0] + Math.cos(a) * d, mid[1] + Math.sin(a) * d, 1.3);
       fx.shake(12 + i); fx.vignette(.9);
@@ -3377,6 +3392,7 @@ async function laserShow(c) {
     }, 60 + i * 62);
   }
   await sleep(700);
+  if (!still()) return fx.kill();
   playSfx(SFX_BIG[1]); playSfx(SFX_BIG[3]);
   boardEl.classList.add("shattered");
   fx.shatter(snap, br, shards, [shards[0].ix, shards[0].iy]);
@@ -3384,6 +3400,7 @@ async function laserShow(c) {
   setTimeout(() => fx.burst(mid[0] + fxRand(-60, 60), mid[1] + fxRand(-60, 60), 2.2), 90);
   fx.flash("255,236,210", .9, 500); fx.shake(36); fx.vignette(1);
   await sleep(1500);
+  if (!still()) return fx.kill();
   boardEl.classList.add("scorched");
   obliterated = true;
   animUntil = 0;
@@ -3705,7 +3722,7 @@ function commit(m, opts = {}) {
   }
   if (game.result && game.result.winner && (!isBotGame() || spectating() || game.result.winner === mode.human)) setTimeout(confetti, 200);
   setTimeout(checkMateEverywhere, 450);
-  if (levyWhy && !game.result) setTimeout(() => levyRage(levyWhy), 350);
+  if (levyWhy && !game.result) { const g = gameId; setTimeout(() => levyRage(levyWhy, g), 350); }
   if (game.result) {
     if (san.includes("#")) { playSound("check"); playSound("gameEnd"); }   // checkmate = check + game end, played together
     else playSound(game.result.winner ? "gameEnd" : "gameDraw");
@@ -3896,7 +3913,7 @@ $("undoBtn").onclick = () => {
     else if (isBotGame() && game.state.turn !== mode.human && game.history.length) game.undo();
     if (!spectating() && levyColor() && levy) {
       levy.turnAt = performance.now();
-      if (levy.undos >= 6) setTimeout(() => levyRage("undoSpam"), 300);
+      if (levy.undos >= 6) { const g = gameId; setTimeout(() => levyRage("undoSpam", g), 300); }
       else if (levy.undos === 4) levySay("warnUndo");
       else if (levy.undos < 4) say("takeback", 1, 0.6);
     } else if (!spectating()) say("takeback", 1, 0.6);
