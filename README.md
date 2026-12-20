@@ -59,6 +59,7 @@ He'll also rage at other bots in Bot vs Bot. Put him against Pip and watch.
 - Smooth piece movement, capture effects, motion blur on the opponent's moves, the little tilt when you drag a piece, and a check highlight that looks like chess.com's.
 - **Bot vs Bot**: pick any two bots and watch them go at it (Slow, Normal or Fast).
 - **Game Review**, free and unlimited: accuracy for both players, how many brilliants, blunders and everything in between each side played, an eval graph, and every move explained with the best move shown when you missed it.
+- **Analysis board**, also free: move the pieces however you want, try side lines, and watch Stockfish's top 3 lines update live. Open it from any game or review, or paste in a PGN or FEN.
 - **Copy game**: copy any game as PGN to paste into any analysis board.
 - Takebacks (bots might have something to say about it).
 - The game updates itself: when a new version goes up, open tabs reload to it automatically.

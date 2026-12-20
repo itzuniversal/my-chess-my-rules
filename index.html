@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Chess My Rules</title>
-<meta name="app-version" content="20261214201838">
+<meta name="app-version" content="20261220215838">
 <style>
   :root {
     color-scheme: dark;
@@ -526,10 +526,45 @@
   .rv-nav { display: flex; gap: 8px; padding: 10px 14px; background: var(--panel-2); }
   .rv-nav button { flex: 1; font-size: 18px; padding: 8px 0; }
   .moves-head .rv-open { margin-right: 6px; }
+  /* ---------- Analysis board ---------- */
+  .review.analysis { z-index: 95; }
+  .an-board { touch-action: none; cursor: pointer; }
+  .an-board .sq.sel.l, .an-board .sq.sel.d { background: rgba(255, 255, 51, .5); }
+  .an-board.dragging img.piece, .an-board.dragging .piece { transition: none; }
+  .an-board .piece.dragged { position: relative; z-index: 30; pointer-events: none; filter: drop-shadow(0 8px 6px rgba(0,0,0,.35)); }
+  .an-head-tools { display: flex; gap: 6px; }
+  .an-top { display: flex; align-items: baseline; gap: 10px; }
+  .an-top .big { font-size: 24px; font-weight: 800; min-width: 70px; }
+  .an-top .info { font-size: 12px; color: var(--muted); flex: 1; }
+  .an-top button { flex: none; width: auto; padding: 5px 10px; font-size: 12px; }
+  .an-lines { display: flex; flex-direction: column; gap: 4px; }
+  .an-line { display: flex; gap: 8px; align-items: flex-start; background: var(--panel-2); border-radius: 6px; padding: 6px 8px; font-size: 13px; line-height: 1.5; min-height: 22px; }
+  .an-line .ev { flex: none; min-width: 52px; text-align: center; font-weight: 800; font-size: 12px; border-radius: 4px; padding: 1px 4px; background: #f2f2f2; color: #222; }
+  .an-line .ev.neg { background: #2b2a27; color: #f2f2f2; box-shadow: inset 0 0 0 1px #4b4845; }
+  .an-line .pv { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .an-line .pv span[data-i] { cursor: pointer; border-radius: 3px; padding: 0 1px; }
+  .an-line .pv span[data-i]:hover { background: #4b4845; }
+  .an-line .num { color: var(--muted); }
+  .an-note { color: var(--muted); font-size: 13px; padding: 4px 2px; }
+  .an-tree { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; font-size: 14px; line-height: 1.9; min-height: 60px; max-height: 32vh; overflow-y: auto; }
+  .an-tree .mv { cursor: pointer; border-radius: 4px; padding: 1px 3px; white-space: nowrap; }
+  .an-tree .mv:hover { background: #3a3835; }
+  .an-tree .mv.cur { background: #4b4845; }
+  .an-tree .mv img { width: 14px; height: 14px; vertical-align: -2px; margin-right: 3px; }
+  .an-tree .n { color: var(--muted); margin-right: 2px; }
+  .an-tree .var { color: #a9a6a1; font-size: 13px; }
+  .an-tree .var .mv.cur { color: #fff; }
+  .an-tools { display: flex; gap: 6px; }
+  .an-tools button { flex: 1; font-size: 13px; padding: 7px 0; }
+  .an-load { display: flex; flex-direction: column; gap: 6px; }
+  .an-load[hidden] { display: none; }
+  .an-load textarea { width: 100%; box-sizing: border-box; min-height: 90px; resize: vertical; background: #1f1e1b; color: var(--text, #eee); border: 1px solid #4b4845; border-radius: 6px; padding: 8px; font: 12px/1.4 ui-monospace, Consolas, monospace; }
   @media (max-width: 900px) {
     .review { flex-direction: column; overflow-y: auto; justify-content: flex-start; }
-    .rv-board { --board: min(92vw, 60vh); }
-    .rv-panel { width: min(560px, 96vw); max-height: none; }
+    .rv-board { --board: min(calc(100vw - 70px), 60vh); }
+    .rv-panel { width: min(560px, 96vw); max-height: none; flex: none; }
+    .rv-body { overflow: visible; }
+    .an-tree { max-height: none; }
   }
 </style>
 </head>
@@ -575,7 +610,7 @@
     </div>
   </div>
   <div class="feedback" id="feedback"><span class="muted">Loading Stockfish…</span></div>
-  <div class="moves-head"><span>Moves</span><button id="reviewBtn" class="rv-open" title="Review this game (R)">★ Review</button><button id="copyBtn" title="Copy this game as PGN">⧉ Copy game</button></div>
+  <div class="moves-head"><span>Moves</span><button id="reviewBtn" class="rv-open" title="Review this game (R)">★ Review</button><button id="analysisBtn" class="rv-open" title="Analysis board (A)">🔍 Analyze</button><button id="copyBtn" title="Copy this game as PGN">⧉ Copy game</button></div>
   <div class="moves" id="moves"><table><tbody id="moveBody"></tbody></table></div>
   <div class="controls">
     <button id="undoBtn" title="Take back (Ctrl+Z)">↶ Undo</button>
@@ -585,13 +620,37 @@
   </div>
 </div>
 
+<div class="review analysis" id="analysis" hidden>
+  <div class="rv-boardwrap">
+    <div class="rv-evalbar" id="anEval"><div class="rv-fill" id="anFill"></div></div>
+    <div class="board rv-board an-board" id="anBoard"><svg class="arrows" id="anArrows" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+  </div>
+  <div class="rv-panel">
+    <div class="rv-head"><h2>🔍 Analysis</h2><div class="an-head-tools"><button id="anFlip" title="Flip the board (F)">⇅</button><button id="anClose" title="Close (Esc)">✕</button></div></div>
+    <div class="rv-body">
+      <div class="an-top"><span class="big" id="anBig">-</span><span class="info" id="anInfo">Starting Stockfish…</span><button id="anEngineBtn" title="Turn the engine on or off">Engine: On</button></div>
+      <div class="an-lines" id="anLines"></div>
+      <div class="an-tree" id="anTree"></div>
+      <div class="an-tools"><button id="anLoadBtn">Load PGN / FEN</button><button id="anCopyFen">Copy FEN</button><button id="anCopyPgn">Copy PGN</button></div>
+      <div class="an-load" id="anLoad" hidden>
+        <textarea id="anLoadText" placeholder="Paste a PGN (a whole game) or a FEN (one position)" spellcheck="false"></textarea>
+        <button class="primary" id="anLoadGo">Load</button>
+      </div>
+    </div>
+    <div class="rv-nav">
+      <button id="anFirst" title="Start (Home)">⏮</button><button id="anPrev" title="Back (←)">◀</button>
+      <button id="anNext" title="Forward (→)">▶</button><button id="anLast" title="End of the line (End)">⏭</button>
+    </div>
+  </div>
+</div>
+
 <div class="review" id="review" hidden>
   <div class="rv-boardwrap">
     <div class="rv-evalbar" id="rvEval"><div class="rv-fill" id="rvFill"></div></div>
     <div class="board rv-board" id="rvBoard"><svg class="arrows" id="rvArrows" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"></svg></div>
   </div>
   <div class="rv-panel">
-    <div class="rv-head"><h2><img src="assets/icons/brilliant.png" alt="">Game Review</h2><button id="rvClose" title="Close (Esc)">✕</button></div>
+    <div class="rv-head"><h2><img src="assets/icons/brilliant.png" alt="">Game Review</h2><div class="an-head-tools"><button id="rvAnalyze" title="Open this position on the analysis board (A)">🔍 Analyze</button><button id="rvClose" title="Close (Esc)">✕</button></div></div>
     <div class="rv-body" id="rvBody"></div>
     <div class="rv-nav">
       <button id="rvFirst" title="Start (Home)">⏮</button><button id="rvPrev" title="Back (←)">◀</button>
@@ -4257,6 +4316,12 @@ function rvGraph() {
   }
   g.innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none"><polygon points="${area}" fill="#f2f2f2"/><line x1="0" y1="50" x2="100" y2="50" stroke="#8a8783" stroke-width=".6" vector-effect="non-scaling-stroke" stroke-dasharray="3 3"/></svg>${dots}<div class="now" id="rvNow"></div>`;
 }
+function scrollInside(box, el) {
+  if (!box || !el) return;
+  const b = box.getBoundingClientRect(), r = el.getBoundingClientRect();
+  if (r.top < b.top) box.scrollTop -= b.top - r.top + 4;
+  else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom + 4;
+}
 function rvGo(ply) {
   const before = rv.ply;
   rv.ply = Math.max(0, Math.min(rv.n, ply));
@@ -4270,7 +4335,7 @@ function rvGo(ply) {
   const now = $("rvNow"); if (now) now.style.left = (rv.ply / Math.max(1, rv.n) * 100) + "%";
   document.querySelectorAll("#rvMoves td.cur").forEach(td => td.classList.remove("cur"));
   const cur = document.querySelector(`#rvMoves td[data-ply="${rv.ply}"]`);
-  if (cur) { cur.classList.add("cur"); cur.scrollIntoView({ block: "nearest" }); }
+  if (cur) { cur.classList.add("cur"); scrollInside($("rvBody"), cur); }
   // what happened on this move
   const ex = $("rvExplain");
   const e = evalAt(rv.ply);
@@ -4290,8 +4355,8 @@ function rvGo(ply) {
   ex.innerHTML = `${badgeHtml(cls)}<div><div><b style="color:${info ? info.color : "inherit"}">${h.san}</b> ${info ? info.text : ""}</div><div class="sub">${sub}</div></div><span class="ev">${evTxt}</span>`;
 }
 // slide the piece now on `to` from `from`'s spot, with a trail of blurred ghosts
-function rvSlide(from, to, piece) {
-  const rb = $("rvBoard"), cell = rb.querySelector(`.sq[data-sq="${to}"]`), el = cell && cell.querySelector(".piece");
+function rvSlide(from, to, piece, rb = $("rvBoard")) {
+  const cell = rb.querySelector(`.sq[data-sq="${to}"]`), el = cell && cell.querySelector(".piece");
   if (!el || reduceMotion()) return;
   const size = rb.clientWidth / 8;
   const [fx, fy] = cellXY(from), [tx, ty] = cellXY(to);
@@ -4318,13 +4383,12 @@ function rvSlide(from, to, piece) {
     a.onfinish = () => g.remove();
   }
 }
-function rvAnimateMove(h, fwd) {
+function rvAnimateMove(h, fwd, rb = $("rvBoard")) {
   const m = h.move, before = h.state.board, after = applyMove(h.state, m).board;
-  const rb = $("rvBoard");
   if (fwd) {
-    rvSlide(m.from, m.to, after[m.to]);
-    if (m.flag === "castleK") rvSlide(m.to + 1, m.to - 1, after[m.to - 1]);
-    if (m.flag === "castleQ") rvSlide(m.to - 2, m.to + 1, after[m.to + 1]);
+    rvSlide(m.from, m.to, after[m.to], rb);
+    if (m.flag === "castleK") rvSlide(m.to + 1, m.to - 1, after[m.to - 1], rb);
+    if (m.flag === "castleQ") rvSlide(m.to - 2, m.to + 1, after[m.to + 1], rb);
     // the captured piece puffs out
     const capSq = m.flag === "ep" ? m.to + (h.state.turn === "w" ? 8 : -8) : m.to, cap = before[capSq] && capSq !== m.from ? before[capSq] : null;
     const cell = cap && rb.querySelector(`.sq[data-sq="${capSq}"]`);
@@ -4335,9 +4399,9 @@ function rvAnimateMove(h, fwd) {
       g.animate([{ transform: "scale(1)", opacity: 1 }, { transform: "scale(1.35)", opacity: 0 }], { duration: 240, easing: "ease-out", fill: "forwards" }).onfinish = () => g.remove();
     }
   } else {
-    rvSlide(m.to, m.from, before[m.from]);
-    if (m.flag === "castleK") rvSlide(m.to - 1, m.to + 1, before[m.to + 1]);
-    if (m.flag === "castleQ") rvSlide(m.to + 1, m.to - 2, before[m.to - 2]);
+    rvSlide(m.to, m.from, before[m.from], rb);
+    if (m.flag === "castleK") rvSlide(m.to - 1, m.to + 1, before[m.to + 1], rb);
+    if (m.flag === "castleQ") rvSlide(m.to + 1, m.to - 2, before[m.to - 2], rb);
     // a captured piece comes back
     const capSq = m.flag === "ep" ? m.to + (h.state.turn === "w" ? 8 : -8) : m.to;
     const back = before[capSq] && capSq !== m.from && rb.querySelector(`.sq[data-sq="${capSq}"] .piece`);
@@ -4388,7 +4452,447 @@ $("rvPrev").onclick = () => rvGo(rv.ply - 1);
 $("rvNext").onclick = () => rvGo(rv.ply + 1);
 $("rvLast").onclick = () => rvGo(rv.n);
 
+/* ======================================================================
+   ANALYSIS BOARD: move freely, branch into variations, live Stockfish lines
+   ====================================================================== */
+// FEN <-> our state
+function stateToFen(s) {
+  const rows = [];
+  for (let r = 0; r < 8; r++) {
+    let row = "", empty = 0;
+    for (let f = 0; f < 8; f++) {
+      const p = s.board[r * 8 + f];
+      if (!p) { empty++; continue; }
+      if (empty) { row += empty; empty = 0; }
+      row += colorOf(p) === "w" ? typeOf(p).toUpperCase() : typeOf(p);
+    }
+    rows.push(row + (empty || ""));
+  }
+  const c = s.castle, cs = (c.wK ? "K" : "") + (c.wQ ? "Q" : "") + (c.bK ? "k" : "") + (c.bQ ? "q" : "");
+  return `${rows.join("/")} ${s.turn} ${cs || "-"} ${s.ep >= 0 ? sqName(s.ep) : "-"} ${s.half} ${s.full}`;
+}
+function fenToState(fen) {
+  const parts = fen.trim().split(/\s+/);
+  const rows = (parts[0] || "").split("/");
+  if (rows.length !== 8) return null;
+  const board = Array(64).fill(null);
+  for (let r = 0; r < 8; r++) {
+    let f = 0;
+    for (const ch of rows[r]) {
+      if (/[1-8]/.test(ch)) { f += +ch; continue; }
+      if (!/[pnbrqkPNBRQK]/.test(ch) || f > 7) return null;
+      board[r * 8 + f] = (ch === ch.toUpperCase() ? "w" : "b") + ch.toLowerCase();
+      f++;
+    }
+    if (f !== 8) return null;
+  }
+  if (board.filter(p => p === "wk").length !== 1 || board.filter(p => p === "bk").length !== 1) return null;
+  const turn = parts[1] === "b" ? "b" : "w";
+  const cs = parts[2] || "-";
+  const castle = {
+    wK: cs.includes("K") && board[60] === "wk" && board[63] === "wr", wQ: cs.includes("Q") && board[60] === "wk" && board[56] === "wr",
+    bK: cs.includes("k") && board[4] === "bk" && board[7] === "br", bQ: cs.includes("q") && board[4] === "bk" && board[0] === "br",
+  };
+  const epm = /^([a-h])([36])$/.exec(parts[3] || "");
+  const ep = epm ? FILES.indexOf(epm[1]) + (8 - +epm[2]) * 8 : -1;
+  const s = { board, turn, castle, ep, half: +parts[4] || 0, full: Math.max(1, +parts[5] || 1) };
+  // the side that just moved can't be left in check
+  if (isAttacked(board, kingSquare(board, other(turn)), turn)) return null;
+  return s;
+}
+
+const an = { open: false, root: null, cur: null, sel: -1, drag: null, eng: null, searching: false, pending: false, searchNode: null,
+             lines: {}, depth: 0, raf: 0, engineOn: true, rootFen: null, arrowKey: "", nextId: 0, nodes: new Map() };
+const AN_DEPTH = () => an.eng && an.eng.full ? 24 : 18;
+
+function anNode(parent, move) {
+  const n = { id: an.nextId++, parent, move, kids: [], gamePly: -1 };
+  if (parent) {
+    const legal = legalMoves(parent.state);
+    n.before = parent.state;
+    n.san = toSAN(parent.state, move, legal);
+    n.state = applyMove(parent.state, move);
+    parent.kids.push(n);
+  }
+  an.nodes.set(n.id, n);
+  return n;
+}
+function anNewRoot(state, fen) {
+  an.nodes = new Map(); an.nextId = 0;
+  an.root = anNode(null, null);
+  an.root.state = state;
+  an.rootFen = fen || null;
+  an.cur = an.root;
+}
+const anLineEnd = n => { while (n.kids.length) n = n.kids[0]; return n; };
+const anUci = n => { const out = []; for (; n && n.move; n = n.parent) out.unshift(uciOf(n.move)); return out.join(" "); };
+
+function openAnalysis(ply = game.history.length) {
+  anNewRoot(initialState());
+  let n = an.root;
+  game.history.forEach((h, i) => { n = anNode(n, h.move); n.gamePly = i; });
+  an.cur = an.root;
+  for (let i = 0; i < Math.min(ply, game.history.length); i++) an.cur = an.cur.kids[0];
+  an.open = true; an.sel = -1;
+  const el = $("analysis");
+  el.hidden = false;
+  const ab = $("anBoard");
+  ab.classList.toggle("themed", !!theme.board);
+  ab.style.backgroundImage = theme.board ? `url("${boardUrl(theme.board)}")` : "";
+  for (const v of ["--coord-l", "--coord-d"]) ab.style.setProperty(v, boardEl.style.getPropertyValue(v));
+  $("anLoad").hidden = true;
+  anStartEngine();
+  anGo(an.cur, true);
+}
+function closeAnalysis() {
+  an.open = false;
+  $("analysis").hidden = true;
+  // free the CPU: this engine only exists while the board is open
+  if (an.eng) { an.eng.terminate(); an.eng = null; }
+  an.searching = false; an.pending = false;
+}
+
+/* ---------- the engine ---------- */
+function anStartEngine() {
+  if (an.eng || !an.engineOn) return;
+  // a phone gets the lighter engine; it's already running two copies for the game
+  const coarse = window.matchMedia && matchMedia("(pointer: coarse)").matches;
+  const build = analyst && analyst.full && !coarse ? "full" : "lite";
+  const eng = an.eng = new Engine(build);
+  an.searching = false; an.pending = false;
+  eng.listeners.add(line => anOnLine(eng, line));
+  eng.readyPromise.then(ok => {
+    if (an.eng !== eng) return;
+    if (!ok) { anRenderLines(); return; }
+    anSearch();
+  });
+}
+function anSearch() {
+  const eng = an.eng;
+  if (!an.open || !eng || !eng.ready || eng.failed || !an.engineOn) return;
+  if (an.searching) { an.pending = true; eng.send("stop"); return; }
+  an.lines = {}; an.depth = 0;
+  const node = an.cur, legal = legalMoves(node.state);
+  if (!legal.length) { an.searchNode = null; anRenderLines(); return; }
+  an.searching = true; an.searchNode = node;
+  eng.send(`setoption name MultiPV value ${Math.min(3, legal.length)}`);
+  const moves = anUci(node);
+  eng.send(`position ${an.rootFen ? "fen " + an.rootFen : "startpos"}${moves ? " moves " + moves : ""}`);
+  eng.send(`go depth ${AN_DEPTH()}`);
+}
+function anOnLine(eng, line) {
+  if (eng !== an.eng) return;
+  if (line.startsWith("bestmove")) {
+    an.searching = false;
+    if (an.pending) { an.pending = false; anSearch(); }
+    else anRenderLinesSoon();
+    return;
+  }
+  if (an.pending || an.searchNode !== an.cur || !line.startsWith("info") || !line.includes(" pv ") || line.includes("bound")) return;
+  const k = +(line.match(/ multipv (\d+)/) || [0, 1])[1];
+  const sc = line.match(/ score (cp|mate) (-?\d+)/), d = line.match(/ depth (\d+)/);
+  if (!sc) return;
+  if (d) an.depth = Math.max(k === 1 ? 0 : an.depth, +d[1]);
+  an.lines[k] = { score: { [sc[1]]: +sc[2] }, pv: line.split(" pv ")[1].trim().split(" "), depth: d ? +d[1] : 0 };
+  anRenderLinesSoon();
+}
+function anRenderLinesSoon() {
+  if (an.raf) return;
+  an.raf = requestAnimationFrame(() => { an.raf = 0; anRenderLines(); });
+}
+// a line of engine moves as SAN, from `state`
+function anPvMoves(state, pv, max = 12) {
+  const out = [];
+  let s = state;
+  for (const u of pv.slice(0, max)) {
+    const legal = legalMoves(s), m = legal.find(x => uciOf(x) === u);
+    if (!m) break;
+    out.push({ m, san: toSAN(s, m, legal), s });
+    s = applyMove(s, m);
+  }
+  return out;
+}
+function anRenderLines() {
+  if (!an.open) return;
+  const node = an.cur, s = node.state, legal = legalMoves(s);
+  const big = $("anBig"), info = $("anInfo"), box = $("anLines");
+  $("anEngineBtn").textContent = "Engine: " + (an.engineOn ? "On" : "Off");
+  let fill = 50, arrows = [];
+  if (!legal.length) {
+    const mate = inCheck(s);
+    big.textContent = mate ? (s.turn === "w" ? "0-1" : "1-0") : "½-½";
+    info.textContent = mate ? "Checkmate" : "Stalemate";
+    box.innerHTML = "";
+    fill = mate ? (s.turn === "w" ? 0 : 100) : 50;
+  } else if (!an.engineOn) {
+    big.textContent = "-"; info.textContent = "Engine off. Move the pieces freely.";
+    box.innerHTML = "";
+  } else if (!an.eng || an.eng.failed) {
+    big.textContent = "-"; info.textContent = "Stockfish couldn't start in this browser.";
+    box.innerHTML = "";
+  } else if (!an.eng.ready) {
+    big.textContent = "-"; info.textContent = "Starting Stockfish…";
+    box.innerHTML = "";
+  } else {
+    const keys = Object.keys(an.lines).map(Number).sort((a, b) => a - b);
+    const top = an.lines[1];
+    if (top) {
+      const cp = whiteCp(top.score, s.turn);
+      big.textContent = fmtEval(cp);
+      fill = rvWin(cp, "w");
+    } else big.textContent = "…";
+    info.textContent = `Depth ${an.depth}${an.searching ? "" : " (done)"} · ${an.eng.full ? "Stockfish 19" : "Stockfish 19 Lite"}`;
+    box.innerHTML = keys.map(k => {
+      const L = an.lines[k], cp = whiteCp(L.score, s.turn);
+      const mv = anPvMoves(s, L.pv);
+      const txt = mv.map((x, i) => {
+        const num = x.s.turn === "w" ? `<span class="num">${x.s.full}.</span> ` : i === 0 ? `<span class="num">${x.s.full}...</span> ` : "";
+        return `${num}<span data-i="${i}">${x.san}</span>`;
+      }).join(" ");
+      return `<div class="an-line" data-k="${k}"><span class="ev${cp < 0 ? " neg" : ""}">${fmtEval(cp)}</span><span class="pv">${txt}</span></div>`;
+    }).join("");
+    // best move in green, the runner-up fainter
+    const colors = ["rgba(129,182,76,.9)", "rgba(129,182,76,.45)"];
+    keys.slice(0, 2).forEach((k, i) => {
+      const m = legal.find(x => uciOf(x) === an.lines[k].pv[0]);
+      if (m && !arrows.some(a => a.m.from === m.from && a.m.to === m.to)) arrows.push({ m, c: colors[i] });
+    });
+  }
+  $("anFill").style.height = fill + "%";
+  $("anEval").classList.toggle("flip", flipped);
+  const key = node.id + "|" + flipped + "|" + arrows.map(a => uciOf(a.m) + a.c).join(",");
+  if (key !== an.arrowKey) { an.arrowKey = key; drawArrows(arrows, $("anArrows")); }
+}
+$("anLines").onclick = e => {
+  const sp = e.target.closest("span[data-i]"), row = e.target.closest(".an-line");
+  if (!sp || !row) return;
+  const L = an.lines[+row.dataset.k]; if (!L) return;
+  const mv = anPvMoves(an.cur.state, L.pv).slice(0, +sp.dataset.i + 1);
+  let n = an.cur;
+  for (const x of mv) n = anChild(n, x.m);
+  anGo(n);
+};
+
+/* ---------- moving around ---------- */
+function anChild(node, m) {
+  return node.kids.find(k => uciOf(k.move) === uciOf(m)) || anNode(node, m);
+}
+function anGo(node, force) {
+  if (!node || (!force && node === an.cur)) return;
+  const prev = an.cur;
+  an.cur = node; an.sel = -1;
+  anRenderBoard();
+  // one step forward or back slides the piece, like the review
+  if (prev && node.parent === prev) rvAnimateMove({ state: node.before, move: node.move }, true, $("anBoard"));
+  else if (prev && prev.parent === node) rvAnimateMove({ state: prev.before, move: prev.move }, false, $("anBoard"));
+  anRenderTree();
+  an.lines = {}; an.depth = 0;
+  anRenderLines();
+  anSearch();
+}
+function anPlay(m, slide) {
+  const node = anChild(an.cur, m), s = an.cur.state;
+  const capture = !!s.board[m.to] || m.flag === "ep";
+  if (inCheck(node.state)) playSound("check");
+  else if (m.promo) playSound("promote");
+  else if (m.flag === "castleK" || m.flag === "castleQ") playSound("castle");
+  else playSound(capture ? "capture" : "moveSelf");
+  if (slide) anGo(node);
+  else { an.cur = node; an.sel = -1; anRenderBoard(); anRenderTree(); an.lines = {}; an.depth = 0; anRenderLines(); anSearch(); }
+}
+function anRenderBoard() {
+  const ab = $("anBoard");
+  ab.querySelectorAll(".sq").forEach(n => n.remove());
+  const node = an.cur, s = node.state, mv = node.move;
+  const legal = legalMoves(s);
+  const targets = an.sel >= 0 ? legal.filter(m => m.from === an.sel) : [];
+  const checkSq = inCheck(s) ? kingSquare(s.board, s.turn) : -1;
+  const cls = node.gamePly >= 0 && evalAt(node.gamePly) && evalAt(node.gamePly + 1) ? classifyMove(node.gamePly) : null;
+  const frag = document.createDocumentFragment();
+  for (let v = 0; v < 64; v++) {
+    const sq = flipped ? 63 - v : v, r = sq >> 3, f = sq & 7;
+    const d = document.createElement("div");
+    d.className = "sq " + ((r + f) % 2 ? "d" : "l");
+    d.dataset.sq = sq;
+    if (mv && (sq === mv.from || sq === mv.to)) d.classList.add("last");
+    if (sq === an.sel) d.classList.add("sel");
+    if (sq === checkSq) d.classList.add("check");
+    const vr = v >> 3, vf = v & 7;
+    if (vf === 0) { const c = document.createElement("span"); c.className = "coord rank"; c.textContent = 8 - r; d.appendChild(c); }
+    if (vr === 7) { const c = document.createElement("span"); c.className = "coord file"; c.textContent = FILES[f]; d.appendChild(c); }
+    if (s.board[sq]) d.appendChild(pieceEl(s.board[sq]));
+    if (mv && sq === mv.to && cls) d.insertAdjacentHTML("beforeend", badgeHtml(cls));
+    const t = targets.find(m => m.to === sq);
+    if (t) { const mark = document.createElement("div"); mark.className = s.board[sq] || t.flag === "ep" ? "ring" : "dot"; d.appendChild(mark); }
+    frag.appendChild(d);
+  }
+  ab.insertBefore(frag, ab.firstChild);
+}
+function anRenderTree() {
+  const tree = $("anTree");
+  const num = (n, force) => n.before.turn === "w" ? `<span class="n">${n.before.full}.</span>` : force ? `<span class="n">${n.before.full}...</span>` : "";
+  const mvHtml = (n, force) => {
+    const cls = n.gamePly >= 0 && evalAt(n.gamePly) && evalAt(n.gamePly + 1) ? classifyMove(n.gamePly) : null;
+    return `${num(n, force)}<span class="mv${n === an.cur ? " cur" : ""}" data-id="${n.id}">${cls ? badgeHtml(cls) : ""}${n.san}</span> `;
+  };
+  // main line first, side lines in brackets right after the move they replace
+  const seq = (start, forceFirst) => {
+    let out = "", n = start, force = forceFirst;
+    while (n.kids.length) {
+      const main = n.kids[0];
+      out += mvHtml(main, force);
+      force = false;
+      for (const v of n.kids.slice(1)) { out += `<span class="var">( ${mvHtml(v, true)}${seq(v, false)})</span> `; force = true; }
+      n = main;
+    }
+    return out;
+  };
+  const html = seq(an.root, true);
+  tree.innerHTML = html || `<span class="an-note">Make a move on the board to start.</span>`;
+  const cur = tree.querySelector(".mv.cur");
+  scrollInside(tree, cur);
+}
+$("anTree").onclick = e => { const m = e.target.closest(".mv[data-id]"); if (m) anGo(an.nodes.get(+m.dataset.id)); };
+
+/* ---------- clicking and dragging pieces ---------- */
+function anSqAt(x, y) {
+  const r = $("anBoard").getBoundingClientRect();
+  const vx = Math.floor((x - r.left) / r.width * 8), vy = Math.floor((y - r.top) / r.height * 8);
+  if (vx < 0 || vx > 7 || vy < 0 || vy > 7) return -1;
+  const v = vy * 8 + vx;
+  return flipped ? 63 - v : v;
+}
+function anTryMove(from, to, slide) {
+  const ms = legalMoves(an.cur.state).filter(m => m.from === from && m.to === to);
+  if (!ms.length) return false;
+  anPlay(ms.find(m => m.promo === "q") || ms[0], slide);   // promotions become a queen
+  return true;
+}
+$("anBoard").addEventListener("pointerdown", e => {
+  if (e.button !== 0 || !an.open) return;
+  const sq = anSqAt(e.clientX, e.clientY);
+  if (sq < 0) return;
+  const s = an.cur.state, p = s.board[sq];
+  if (an.sel >= 0 && an.sel !== sq && anTryMove(an.sel, sq, true)) return;
+  if (p && colorOf(p) === s.turn) {
+    const again = an.sel === sq;
+    an.sel = sq; anRenderBoard();
+    const el = $("anBoard").querySelector(`.sq[data-sq="${sq}"] .piece`);
+    an.drag = { from: sq, x0: e.clientX, y0: e.clientY, el, moved: false, again };
+    $("anBoard").setPointerCapture(e.pointerId);
+  } else { an.sel = -1; anRenderBoard(); }
+});
+$("anBoard").addEventListener("pointermove", e => {
+  const d = an.drag; if (!d || !d.el) return;
+  const dx = e.clientX - d.x0, dy = e.clientY - d.y0;
+  if (!d.moved && Math.hypot(dx, dy) < 5) return;
+  if (!d.moved) { d.moved = true; $("anBoard").classList.add("dragging"); d.el.classList.add("dragged"); d.el.parentElement.style.zIndex = 30; }
+  d.el.style.transform = `translate(${dx}px, ${dy}px) scale(1.08)`;
+});
+const anDragEnd = e => {
+  const d = an.drag; if (!d) return;
+  an.drag = null;
+  $("anBoard").classList.remove("dragging");
+  if (d.moved) {
+    const to = anSqAt(e.clientX, e.clientY);
+    if (to >= 0 && to !== d.from && anTryMove(d.from, to, false)) return;
+    an.sel = -1; anRenderBoard();
+  } else if (d.again) { an.sel = -1; anRenderBoard(); }   // clicking the selected piece again lets go of it
+};
+$("anBoard").addEventListener("pointerup", anDragEnd);
+$("anBoard").addEventListener("pointercancel", anDragEnd);
+$("anBoard").addEventListener("contextmenu", e => { e.preventDefault(); an.sel = -1; anRenderBoard(); });
+
+/* ---------- PGN / FEN ---------- */
+function anLoadText(text) {
+  text = text.trim();
+  if (!text) return "Paste a PGN or a FEN first.";
+  // a FEN on its own
+  if (/^[pnbrqkPNBRQK1-8]+(\/[pnbrqkPNBRQK1-8]+){7}(\s|$)/.test(text)) {
+    const st = fenToState(text);
+    if (!st) return "That FEN isn't a legal position.";
+    anNewRoot(st, stateToFen(st));
+    return null;
+  }
+  // a PGN (it may start from a FEN of its own)
+  const fenTag = text.match(/\[FEN\s+"([^"]+)"\]/i);
+  let st = initialState(), fen = null;
+  if (fenTag) { st = fenToState(fenTag[1]); if (!st) return "The PGN's starting FEN isn't a legal position."; fen = stateToFen(st); }
+  let body = text.replace(/\[[^\]]*\]/g, " ").replace(/\{[^}]*\}/g, " ").replace(/;[^\n]*/g, " ");
+  let prev;
+  do { prev = body; body = body.replace(/\([^()]*\)/g, " "); } while (body !== prev);   // side lines in brackets
+  const tokens = body.replace(/\$\d+/g, " ").replace(/\d+\.(\.\.)?/g, " ").split(/\s+/)
+    .filter(t => t && !/^(1-0|0-1|1\/2-1\/2|½-½|\*)$/.test(t));
+  if (!tokens.length) return "Couldn't find any moves in that PGN.";
+  anNewRoot(st, fen);
+  let n = an.root;
+  const clean = t => t.replace(/[+#?!]+$/, "").replace(/0/g, "O").replace("=", "");
+  for (const t of tokens) {
+    const legal = legalMoves(n.state), want = clean(t);
+    const m = legal.find(x => clean(toSAN(n.state, x, legal, true)) === want);
+    if (!m) { an.cur = n; return `Stopped at "${t}": that move isn't legal there.`; }
+    n = anNode(n, m);
+  }
+  an.cur = an.root;
+  return null;
+}
+function anPgn() {
+  const moves = [];
+  for (let n = an.cur; n && n.move; n = n.parent) moves.unshift(n);
+  let out = an.rootFen ? `[SetUp "1"]\n[FEN "${an.rootFen}"]\n\n` : "";
+  moves.forEach((n, i) => {
+    if (n.before.turn === "w") out += `${n.before.full}. `;
+    else if (i === 0) out += `${n.before.full}... `;
+    out += n.san + " ";
+  });
+  return out.trim() + " *";
+}
+const anCopy = (txt, what) => navigator.clipboard.writeText(txt).then(() => toast(`${what} copied.`), () => toast(`Couldn't copy the ${what}.`));
+
+$("analysisBtn").onclick = () => openAnalysis(game.history.length);
+$("rvAnalyze").onclick = () => openAnalysis(rv.ply);
+$("anClose").onclick = closeAnalysis;
+$("anFlip").onclick = () => { flipped = !flipped; render(); anRenderBoard(); an.arrowKey = ""; anRenderLines(); if (rv.open) rvRenderBoard(); };
+$("anFirst").onclick = () => anGo(an.root);
+$("anPrev").onclick = () => anGo(an.cur.parent);
+$("anNext").onclick = () => anGo(an.cur.kids[0]);
+$("anLast").onclick = () => anGo(anLineEnd(an.cur));
+$("anEngineBtn").onclick = () => {
+  an.engineOn = !an.engineOn;
+  if (!an.engineOn) { if (an.eng) an.eng.terminate(); an.eng = null; an.searching = false; an.pending = false; an.lines = {}; }
+  else anStartEngine();
+  an.arrowKey = ""; anRenderLines();
+};
+$("anLoadBtn").onclick = () => { const b = $("anLoad"); b.hidden = !b.hidden; if (!b.hidden) $("anLoadText").focus(); };
+$("anLoadGo").onclick = () => {
+  const err = anLoadText($("anLoadText").value);
+  if (err) toast(err);
+  if (!err) { $("anLoad").hidden = true; $("anLoadText").value = ""; $("anLoadText").blur(); }
+  anGo(an.cur, true);
+};
+$("anCopyFen").onclick = () => anCopy(stateToFen(an.cur.state), "FEN");
+$("anCopyPgn").onclick = () => anCopy(anPgn(), "PGN");
+
 document.addEventListener("keydown", e => {
+  if (an.open) {
+    if (/input|textarea|select/i.test(document.activeElement.tagName)) {
+      if (e.key === "Escape") { $("anLoad").hidden = true; document.activeElement.blur(); e.preventDefault(); e.stopImmediatePropagation(); }
+      return;
+    }
+    const k = e.key;
+    if (k === "ArrowLeft") anGo(an.cur.parent);
+    else if (k === "ArrowRight") anGo(an.cur.kids[0]);
+    else if (k === "Home" || k === "ArrowUp") anGo(an.root);
+    else if (k === "End" || k === "ArrowDown") anGo(anLineEnd(an.cur));
+    else if (k === "Escape") closeAnalysis();
+    else if (k === "f" || k === "F") $("anFlip").click();
+    else return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    return;
+  }
+  if ((e.key === "a" || e.key === "A") && !e.ctrlKey && !e.metaKey && !e.altKey && !/input|textarea|select/i.test(document.activeElement.tagName)) {
+    e.preventDefault(); openAnalysis(rv.open ? rv.ply : game.history.length); return;
+  }
   if (rv.open) {
     const k = e.key;
     if (k === "ArrowLeft") rvGo(rv.ply - 1);
@@ -4423,7 +4927,7 @@ startEngines();
 checkForUpdate(true);
 setInterval(() => checkForUpdate(false), 60000);
 loadOpenings();
-window.MCMR = { game, legalMoves, applyMove, initialState, toSAN, render, BOTS, startGame, evalCache, classifyMove };
+window.MCMR = { game, legalMoves, applyMove, initialState, toSAN, render, BOTS, startGame, evalCache, classifyMove, an, openAnalysis, fenToState, stateToFen };
 renderMatchBar();
 </script>
 </body>
